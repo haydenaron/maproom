@@ -8630,7 +8630,7 @@
     try{ localStorage.setItem(BRANCH_KEY, JSON.stringify(branches)); }catch(e){ appAlert("Couldn't save the branch."); }
     savePeople();
   }
-  // the chosen person plus every ancestor, worked out fresh so new ancestors are included
+  // the chosen person, their partner, children and every ancestor, worked out fresh so new relatives are included
   function branchMembers(){
     var out = {}, any = false;
     function add(id){
@@ -8639,7 +8639,14 @@
       out[id] = any = true;
       p.parentIds.forEach(add);
     }
-    getBranches().forEach(function(b){ if(shownBranches[b.id]) add(b.rootId); });
+    getBranches().forEach(function(b){
+      if(!shownBranches[b.id]) return;
+      add(b.rootId);
+      var root = findPerson(b.rootId);
+      if(!root) return;
+      // the chosen person's partner and children, but not the partner's own ancestors
+      root.partnerIds.concat(kidsOf(root.id)).forEach(function(id){ if(findPerson(id)) out[id] = any = true; });
+    });
     return any ? out : null;
   }
   function renderBranches(){
