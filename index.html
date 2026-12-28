@@ -8806,6 +8806,53 @@
     }
     return steps;
   }
+  // one person for each generation that lies between a and b
+  function generationsBetween(a, b){
+    function between(x){
+      var X = ancestorsOf(x), Y = ancestorsOf(b), best = null;
+      X.ids.forEach(function(c){ if(c in Y.dist && (!best || X.dist[c] + Y.dist[c] < X.dist[best] + Y.dist[best])) best = c; });
+      if(!best) return null;
+      var net = X.dist[best] - Y.dist[best], out = [], i, id;
+      // cousins: list each generation up to the ancestor they share
+      if(X.dist[best] >= 2 && Y.dist[best] >= 2){
+        var up = [best];
+        while(up[0] !== x) up.unshift(X.via[up[0]]);
+        return up.slice(1);
+      }
+      if(net > 1){
+        var line = [best];
+        while(line[0] !== x) line.unshift(X.via[line[0]]);
+        for(i = 1; i < net; i++) out.push(line[i]);
+      } else if(net < -1){
+        var down = [b];
+        for(id = b, i = 1; i < -net; i++){
+          id = ancestorParent(id, best);
+          down.unshift(id);
+        }
+        down.pop();
+        out = down;
+      }
+      return out;
+    }
+    // the parent of id on the way up to the shared ancestor
+    function ancestorParent(id, top){
+      var Y = ancestorsOf(b), x = top;
+      while(Y.via[x] !== id) x = Y.via[x];
+      return x;
+    }
+    var from = a, people = between(a);
+    if(!people) findPerson(a).partnerIds.filter(findPerson).some(function(x){ people = between(x); from = x; return !!people; });
+    return (people || []).map(function(id){ return [bloodWord(from, id) || "relative", id]; });
+  }
+  function fullSteps(a, steps){
+    var out = [], prev = a;
+    steps.forEach(function(step){
+      if(findPerson(prev).partnerIds.indexOf(step[1]) === -1) out = out.concat(generationsBetween(prev, step[1]));
+      out.push(step);
+      prev = step[1];
+    });
+    return out;
+  }
   function relationWords(a, b){
     var steps = relationSteps(a, b);
     return steps ? steps.map(function(x){ return x[0]; }).join("\u2019s ") : null;
@@ -8828,7 +8875,7 @@
     function name(id){ return personLabel(findPerson(id)); }
     mk("p", { textContent: name(b) + " is " + name(a) + "\u2019s " + relationWords(a, b) + "." }, out);
     mk("div", { textContent: name(a) }, out);
-    steps.forEach(function(x){ mk("div", { textContent: "\u2193 " + x[0] + ": " + name(x[1]) }, out); });
+    fullSteps(a, steps).forEach(function(x){ mk("div", { textContent: "\u2193 " + x[0] + ": " + name(x[1]) }, out); });
   }
   function fillRelationshipLists(){
     ["rel-a", "rel-b"].forEach(function(key){
