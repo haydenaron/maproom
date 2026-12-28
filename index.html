@@ -5371,6 +5371,8 @@
     if(region.driveFileId){
       if(!window.__driveApi || !window.__driveApi.isConnected()){
         svgImage.setAttribute("href", "");
+        var gate = document.getElementById("drive-gate");
+        if(gate && gate.style.display !== "none") return;
         appAlert("The map for \u201c" + region.label + "\u201d is stored in Google Drive, but Drive isn't connected right now. Click \u201cConnect Google Drive\u201d up top, then switch back to this map.");
         return;
       }
@@ -5855,6 +5857,10 @@
     }
   };
 
+  window.__reloadMapImage = function(){
+    var region = currentRegion && findRegion(currentRegion);
+    if(region) loadRegionImage(region);
+  };
   window.__onDriveConnected = function(){
     if(currentRegion) renderRegionTabs();
   };
@@ -7725,6 +7731,7 @@
   function finishOpening(){
     loaded = true;
     gate.style.display = "none";
+    if(window.__reloadMapImage) window.__reloadMapImage();
   }
   function openFrom(data){
     var old = window.__oldCopy;
