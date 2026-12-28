@@ -2,6 +2,31 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script>
+// Nothing is kept in the browser. The app's "storage" lives in memory and is saved to Google Drive.
+// Copies left by earlier versions are read once, then removed after Drive has them.
+(function(){
+  var real = null, mem = {}, old = {};
+  try{
+    real = window.localStorage;
+    for(var i = 0; i < real.length; i++){
+      var k = real.key(i);
+      if(/^(family-|drive-sync-meta)/.test(k)) mem[k] = old[k] = real.getItem(k);
+    }
+  }catch(e){}
+  var store = {
+    getItem: function(k){ return k in mem ? mem[k] : null; },
+    setItem: function(k, v){ mem[k] = String(v); },
+    removeItem: function(k){ delete mem[k]; }
+  };
+  Object.defineProperty(window, "localStorage", { configurable:true, value:store });
+  window.__oldCopy = {
+    data: old,
+    exists: Object.keys(old).some(function(k){ return k.indexOf("family-") === 0; }),
+    remove: function(){ try{ Object.keys(old).forEach(function(k){ real.removeItem(k); }); }catch(e){} }
+  };
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Map Room</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>%F0%9F%97%BA%EF%B8%8F</text></svg>">
@@ -2180,10 +2205,15 @@
   .pv-couple{margin-bottom:22px;}
   #person-view-body button{text-transform:none;letter-spacing:normal;font-family:inherit;font-size:14px;}
   .pv-couple > div{margin-bottom:3px;}
-  #rel-box summary{cursor:pointer;color:var(--brass);}
+  #branch-section summary,#rel-box summary{cursor:pointer;color:var(--brass);}
   #rel-box select{width:100%;background:var(--ocean);border:1px solid var(--panel-border);color:var(--ink);padding:7px;font:inherit;font-size:13px;margin-top:8px;}
   #rel-result{font-size:14px;color:var(--ink);margin-top:8px;line-height:1.6;}
   #person-view-relation{padding:4px 16px 8px;color:var(--brass);font-size:14px;}
+  #load-ring{display:none;position:fixed;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:50%;align-items:center;justify-content:center;z-index:1000;pointer-events:none;}
+  #load-ring span{width:74px;height:74px;border-radius:50%;background:var(--panel);color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:17px;}
+  #drive-gate{position:fixed;inset:0;z-index:190;background:var(--ocean);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;}
+  #drive-gate button{max-width:320px;width:100%;}
+  #drive-gate p{max-width:420px;}
   #pv-tabs{display:flex;border-bottom:1px solid var(--panel-border);}
   #pv-tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--ink-muted);padding:10px 4px;font:inherit;cursor:pointer;}
   #pv-tabs button.on{color:var(--brass);border-bottom-color:var(--brass);}
@@ -2647,6 +2677,12 @@
 </style>
 </head>
 <body>
+<div id="drive-gate">
+  <h2>The Map Room</h2>
+  <p id="drive-gate-note">Your data is kept in Google Drive. Connect to open it.</p>
+  <button id="drive-gate-connect" class="full-btn" type="button">Connect Google Drive</button>
+  <button id="drive-gate-skip" class="ghost-btn" type="button">Look around without saving</button>
+</div>
 
 <div id="app-dialog-backdrop">
   <div id="app-dialog">
@@ -2771,12 +2807,7 @@
     <div class="tree-panel-section">
       <button id="add-person-btn" class="full-btn">+ Add a person</button>
     </div>
-    <div class="tree-panel-section">
-      <label class="tree-field-label">Import GEDCOM</label>
-      <input type="file" id="gedcom-file-input" accept=".ged,.gedcom,text/plain">
-      <div id="gedcom-import-status" class="upload-status"></div>
-      <div id="gedcom-files"></div>
-    </div>
+    
     <div class="tree-panel-section" style="position:relative;">
       <input type="text" id="tree-search" placeholder="Search people…" autocomplete="off">
       <div id="tree-search-results"></div>
@@ -2787,17 +2818,13 @@
       <select id="rel-b" aria-label="Second person"></select>
       <div id="rel-result"></div>
     </details>
-    <div class="tree-panel-section">
-      <button id="tree-fill-sex" class="full-btn" type="button">Fill in He / She from names</button>
-      <div id="tree-fill-result" class="pv-label"></div>
-    </div>
-    <div class="tree-panel-section" id="branch-section">
-      <label class="tree-field-label" for="branch-person">Label Branch</label>
-      <select id="branch-person"></select>
+    <details class="tree-panel-section" id="branch-section">
+      <summary>Label Branch</summary>
+      <select id="branch-person" aria-label="Person"></select>
       <input type="text" id="branch-name" placeholder="Branch name" maxlength="60" aria-label="Branch name">
       <button id="branch-add" class="full-btn" type="button">Add branch label</button>
       <div id="branch-list"></div>
-    </div>
+    </details>
     <div class="tree-panel-section">
       <label class="tree-field-label">Generations shown</label>
       <div id="tree-gen-toggle">
@@ -2806,6 +2833,12 @@
         <button id="tree-gen-plus" type="button">+</button>
       </div>
       <button id="tree-show-all-btn" class="ghost-full-btn full-btn" type="button" style="margin-top:8px;">Show everyone</button>
+    </div>
+    <div class="tree-panel-section">
+      <label class="tree-field-label">Import GEDCOM</label>
+      <input type="file" id="gedcom-file-input" accept=".ged,.gedcom,text/plain">
+      <div id="gedcom-import-status" class="upload-status"></div>
+      <div id="gedcom-files"></div>
     </div>
   </div>
   <div id="familytree-main">
@@ -3156,6 +3189,7 @@
       </div>
     </div>
     <iframe id="pdf-view-frame"></iframe>
+    <div id="load-ring" role="progressbar" aria-label="Loading document" aria-valuemin="0" aria-valuemax="100"><span></span></div>
     <div id="pdf-view-notes-panel">
       <h3>Notes on this document</h3>
       <div id="pdf-view-notes-content"></div>
@@ -6819,7 +6853,7 @@
 
     if(doc){
       var isImageDoc = (doc.fileMimeType || "").indexOf("image/") === 0;
-      var storedWhere = doc.driveFileId ? "\u2601 Stored in Google Drive" : "\ud83d\udcbe Stored in this browser";
+      var storedWhere = doc.driveFileId ? "\u2601 Stored in Google Drive" : "Saved with your Drive data";
       documentFileCurrent.innerHTML =
         'Current file: <strong>' + escapeHtml(doc.fileName || "document.pdf") + '</strong> \u00b7 <button type="button" id="document-file-view-btn">' + (isImageDoc ? "View image" : "View PDF") + '</button>' +
         '<br>' + storedWhere +
@@ -7161,7 +7195,13 @@
         closePdfViewer();
         return;
       }
-      window.__driveApi.fetchBinary(doc.driveFileId, function(err, blob){
+      showRing(0);
+      window.__driveApi.fetchWithProgress(doc.driveFileId, function(part){
+        if(currentPdfDocId === doc.id && pdfViewBackdrop.classList.contains("open")) showRing(part);
+      }, function(err, blob){
+        // ignore a download whose document has since been closed or replaced
+        if(currentPdfDocId !== doc.id || !pdfViewBackdrop.classList.contains("open")) return;
+        hideRing();
         if(err){
           console.error("Could not fetch PDF from Drive:", err);
           appAlert("Couldn't load that PDF from Google Drive. Check your connection and try again.");
@@ -7181,7 +7221,16 @@
         });
     }
   }
+  function showRing(part){
+    var ring = document.getElementById("load-ring"), pct = Math.round(part * 100);
+    ring.style.display = "flex";
+    ring.style.background = "conic-gradient(var(--brass) " + pct + "%, var(--panel-border) 0)";
+    ring.firstElementChild.textContent = pct + "%";
+    ring.setAttribute("aria-valuenow", pct);
+  }
+  function hideRing(){ document.getElementById("load-ring").style.display = "none"; }
   function closePdfViewer(){
+    hideRing();
     pdfViewBackdrop.classList.remove("open");
     pdfViewFrame.src = "about:blank";
     pdfViewNotesPanel.classList.remove("open");
@@ -7262,6 +7311,8 @@
   var refreshTimer = null;
   var pushInFlight = false;
   var pushQueuedAgain = false;
+  var loaded = false, changes = 0, savedChanges = 0;
+  var gate = document.getElementById("drive-gate");
 
   function loadMeta(){
     try{
@@ -7449,6 +7500,27 @@
       .catch(function(err){ callback(err); });
   }
 
+  function fetchWithProgress(fileId, onProgress, callback){
+    var url = "https://www.googleapis.com/drive/v3/files/" + fileId;
+    var total = 0;
+    driveFetch(url + "?fields=size").then(function(res){ return res.ok ? res.json() : {}; })
+      .then(function(info){ total = Number(info.size) || 0; return driveFetch(url + "?alt=media"); })
+      .then(function(res){
+        if(!res.ok) throw new Error("HTTP " + res.status);
+        if(!total || !res.body || !res.body.getReader) return res.blob();
+        var reader = res.body.getReader(), parts = [], got = 0, type = res.headers.get("Content-Type") || "application/pdf";
+        return (function read(){
+          return reader.read().then(function(step){
+            if(step.done) return new Blob(parts, { type:type });
+            parts.push(step.value); got += step.value.length;
+            onProgress(Math.min(1, got / total));
+            return read();
+          });
+        })();
+      })
+      .then(function(blob){ callback(null, blob); })
+      .catch(function(err){ callback(err); });
+  }
   function fetchBinaryFromDrive(fileId, callback){
     if(!accessToken){ callback(new Error("Not connected to Google Drive")); return; }
     driveFetch("https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media")
@@ -7514,18 +7586,19 @@
     isConnected: function(){ return connected && !!accessToken; },
     uploadBinary: uploadBinaryToDrive,
     fetchBinary: fetchBinaryFromDrive,
+    fetchWithProgress: fetchWithProgress,
     deleteFile: deleteBinaryFromDrive,
     ensureToken: ensureDriveToken,
     listFiles: listDriveFiles,
     exportDoc: exportDriveDoc
   };
 
-  function pushToDrive(){
-    if(!connected || !driveFileId || !accessToken) return;
+  function pushToDrive(done){
+    if(!loaded || !connected || !driveFileId || !accessToken) return;
     if(pushInFlight){ pushQueuedAgain = true; return; }
     pushInFlight = true;
     setStatus("Syncing\u2026");
-    var payload = buildPayload();
+    var payload = buildPayload(), sending = changes;
     driveFetch("https://www.googleapis.com/upload/drive/v3/files/" + driveFileId + "?uploadType=media", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -7537,10 +7610,13 @@
         var meta = loadMeta();
         meta.lastPushedAt = Date.now();
         saveMeta(meta);
+        savedChanges = sending;
+        if(typeof done === "function") done();
       })
       .catch(function(err){
         console.error("Drive push failed:", err);
         setStatus("Sync error \u2014 will retry", "connected");
+        pushQueuedAgain = true;
       })
       .finally(function(){
         pushInFlight = false;
@@ -7561,7 +7637,7 @@
       .then(function(text){
         if(!text || !text.trim() || text.trim() === "{}"){ callback(null, null); return; }
         var data;
-        try{ data = JSON.parse(text); }catch(e){ callback(null, null); return; }
+        try{ data = JSON.parse(text); }catch(e){ callback(new Error("The Drive data file could not be read")); return; }
         callback(null, data);
       })
       .catch(function(err){ callback(err); });
@@ -7599,6 +7675,7 @@
   function markLocalChange(){
     var meta = loadMeta();
     meta.lastLocalChangeAt = Date.now();
+    changes++;
     saveMeta(meta);
   }
 
@@ -7630,53 +7707,60 @@
       saveMeta(meta);
       if(window.__onDriveConnected) window.__onDriveConnected();
 
-      if(wasCreated){
-        // brand new file - just push whatever's local now
-        setStatus("Connected", "connected");
-        pushToDrive();
-      } else if(isExplicitConnect){
-        pullFromDrive(function(pullErr, data){
-          if(pullErr){ setStatus("Connected (couldn't check for existing data)", "connected"); return; }
-          if(data && hasAnyLocalData()){
-            appConfirm("Found existing synced data in Google Drive. Load it? This will replace what's currently on this device.", function(ok){
-              if(ok){
-                applyDriveData(data);
-                setStatus("Synced " + timeNow(), "connected");
-              } else {
-                setStatus("Connected", "connected");
-                pushToDrive();
-              }
-            });
-          } else if(data){
-            applyDriveData(data);
-            setStatus("Synced " + timeNow(), "connected");
-          } else {
-            setStatus("Connected", "connected");
-            pushToDrive();
-          }
-        });
-      } else {
-        // silent reconnect on page load - just pull quietly, no prompt.
-        // But if this device has local edits that never made it to Drive
-        // (e.g. the tab was closed before the debounced push fired), push
-        // those up first instead of silently overwriting them.
-        if(hasUnsyncedLocalChanges()){
-          setStatus("Catching up unsynced changes\u2026", "connected");
-          pushToDrive();
-        } else {
-          pullFromDrive(function(pullErr, data){
-            if(!pullErr && data){
-              applyDriveData(data);
-              setStatus("Synced " + timeNow(), "connected");
-            } else {
-              setStatus("Connected", "connected");
-            }
-          });
-        }
-      }
+      if(loaded){ pushToDrive(); scheduleSilentRefresh(); return; } // reconnecting: keep what's on screen
+      setStatus("Loading from Drive\u2026", "connected");
+      pullFromDrive(function(pullErr, data){
+        if(pullErr){ loadFailed(); return; }
+        openFrom(wasCreated ? null : data);
+      });
       scheduleSilentRefresh();
     });
   }
+
+  function loadFailed(){
+    connected = false;
+    setStatus("Couldn't load from Drive", "error");
+    document.getElementById("drive-gate-note").textContent = "Couldn't load your data from Google Drive. Nothing was changed. Check your connection and try again.";
+  }
+  function finishOpening(){
+    loaded = true;
+    gate.style.display = "none";
+  }
+  function openFrom(data){
+    var old = window.__oldCopy;
+    if(!old.exists){
+      if(data) applyDriveData(data);
+      finishOpening();
+      setStatus("Synced " + timeNow(), "connected");
+      if(!data) pushToDrive();
+      return;
+    }
+    // back up what earlier versions left in this browser (and the Drive copy) before changing either
+    var backup = JSON.stringify({ browser: old.data, drive: data });
+    uploadBinaryToDrive(new Blob([backup], { type:"application/json" }), "the-map-room-backup-before-drive-only.json", "application/json", function(err){
+      if(err){ loadFailed(); return; }
+      var meta = {};
+      try{ meta = JSON.parse(old.data[META_KEY]) || {}; }catch(e){}
+      function use(drive){
+        if(drive) applyDriveData(data);
+        finishOpening();
+        pushToDrive(function(){ old.remove(); old.exists = false; });
+      }
+      if(!data) use(false);
+      else if(meta.lastPushedAt) use(!(meta.lastLocalChangeAt > meta.lastPushedAt));
+      else {
+        gate.style.display = "none";
+        appConfirm("Both this device and Google Drive have data. OK uses the Google Drive copy. Cancel uses this device's copy. A backup of both has been saved to your Drive.", use);
+      }
+    });
+  }
+  document.getElementById("drive-gate-connect").onclick = function(){ connectDrive(); };
+  var skippedAt = null;
+  document.getElementById("drive-gate-skip").onclick = function(){ skippedAt = changes; gate.style.display = "none"; };
+  window.addEventListener("beforeunload", function(e){
+    var unsaved = loaded ? changes !== savedChanges : skippedAt !== null && changes !== skippedAt;
+    if(unsaved){ e.preventDefault(); e.returnValue = ""; }
+  });
 
   function scheduleSilentRefresh(){
     clearTimeout(refreshTimer);
@@ -7710,7 +7794,7 @@
         setTimeout(function(){ setStatus("", connected ? "connected" : null); }, 2000);
       }
     });
-    if(client) client.requestAccessToken({ prompt: "consent" });
+    if(client) client.requestAccessToken({ prompt: "" });
   }
 
   connectBtn.addEventListener("click", function(){
@@ -7778,6 +7862,7 @@
     try{ meId = localStorage.getItem(ME_KEY) || null; }catch(e){ meId = null; }
   }
   function savePeople(){
+    byId = null; kidCache = null; childIdx = null; dataVersion++;
     try{ localStorage.setItem(PEOPLE_KEY, JSON.stringify(people)); return true; }
     catch(e){ window.appAlert ? appAlert("Couldn't save — your browser storage might be full.") : alert("Couldn't save."); return false; }
   }
@@ -7826,8 +7911,21 @@
     if(by || dy) name += " (" + (by||"?") + "\u2013" + (dy||"") + ")";
     return name;
   }
-  function findPerson(id){ return people.find(function(p){ return p.id === id; }); }
-  function childrenOf(id){ return people.filter(function(p){ return p.parentIds.indexOf(id) !== -1; }); }
+  var byId = null, kidCache = null;
+  function findPerson(id){
+    var p = byId && byId.get(id);
+    if(p && !p.gone) return p;
+    byId = new Map(people.map(function(x){ return [x.id, x]; }));
+    return byId.get(id);
+  }
+  var childIdx = null, dataVersion = 0;
+  function childrenOf(id){
+    if(!childIdx){
+      childIdx = new Map();
+      people.forEach(function(p){ p.parentIds.forEach(function(x){ if(!childIdx.has(x)) childIdx.set(x, []); childIdx.get(x).push(p); }); });
+    }
+    return (childIdx.get(id) || []).slice();
+  }
 
   // ---------------- generic relationship/document picker ----------------
   function renderPersonPicker(container, selectedIds, optionsList, excludeId){
@@ -8203,32 +8301,42 @@
     function at(place){ return place ? " in " + place : ""; }
     var first = p.firstName || personLabel(p);
     var who = p.sex === "M" ? "He" : p.sex === "F" ? "She" : "They";
-    var dead = !!(p.deceased || p.deathDate || p.deathPlace || p.causeOfDeath || p.burialPlace);
-    var was = who === "They" ? "were" : "was";
-    var out = [];
-    if(p.birthDate || p.birthPlace) out.push(first + " was born" + when(p.birthDate, p.birthDateApprox) + at(p.birthPlace) + ".");
+    var dead = isDead(p);
+    var bn = p.birthName || {};
+    var bornFirst = bn.first || p.firstName || "", bornLast = bn.last || p.lastName || "";
+    var born = bornFirst !== (p.firstName || "") || bornLast !== (p.lastName || "");
+    var out = [], named = false;
+    // the name the first time, a pronoun after that
+    function say(withName, withPronoun){
+      if(named){ out.push(who + " " + withPronoun); return; }
+      named = true;
+      out.push(first + (born ? " (born " + (bn.last ? (bornFirst + " " + bornLast).trim() : bornFirst) + ")" : "") + " " + withName);
+    }
+    function verb(one, many){ return [one + " ", (who === "They" ? many : one) + " "]; }
+    function both(v, rest){ say(v[0] + rest, v[1] + rest); }
+    if(p.birthDate || p.birthPlace) both(["was ", (who === "They" ? "were " : "was ")], "born" + when(p.birthDate, p.birthDateApprox) + at(p.birthPlace) + ".");
     var places = (p.placesLived || []).map(function(l){ return l.place; }).filter(Boolean);
-    if(places.length) out.push(who + (dead ? " lived in " : places.length > 1 ? (who === "They" ? " have lived in " : " has lived in ") : (who === "They" ? " live in " : " lives in ")) + places.join(" and in ") + ".");
-    if(p.profession) out.push(who + " " + (dead ? was : (who === "They" ? "are" : "is")) + " " + (/^[aeiou]/i.test(p.profession) ? "an " : "a ") + p.profession + ".");
+    if(places.length){
+      var where = places.join(" and in ") + ".";
+      if(dead) both(["lived ", "lived "], "in " + where);
+      else if(places.length > 1) both(verb("has", "have"), "lived in " + where);
+      else both(verb("lives", "live"), "in " + where);
+    }
+    var is = dead ? ["was ", who === "They" ? "were " : "was "] : ["is ", who === "They" ? "are " : "is "];
+    if(p.profession) both(is, (/^[aeiou]/i.test(p.profession) ? "an " : "a ") + p.profession + ".");
     p.partnerIds.forEach(function(id){
       var o = findPerson(id);
       if(!o) return;
       var m = (p.marriages || {})[id] || {};
-      out.push(first + (dead ? " was" : " is") + " married to " + (((o.firstName || "") + " " + (o.lastName || "")).trim() || "Unnamed") + ".");
+      both(is, "married to " + (((o.firstName || "") + " " + (o.lastName || "")).trim() || "Unnamed") + ".");
       if(m.date || m.place) out.push("They got married" + when(m.date) + at(m.place) + ".");
     });
-    if(p.deathDate || p.deathPlace) out.push(first + " died" + when(p.deathDate, p.deathDateApprox) + at(p.deathPlace) + ".");
-    if(p.causeOfDeath) out.push("The cause of death was " + p.causeOfDeath + ".");
-    if(p.burialPlace) out.push(first + " was buried in " + p.burialPlace + ".");
-    var bn = p.birthName || {};
-    var bornFirst = bn.first || p.firstName || "", bornLast = bn.last || p.lastName || "";
-    if(bornFirst !== (p.firstName || "") || bornLast !== (p.lastName || "")){
-      var named = first + " (born " + (bn.last ? (bornFirst + " " + bornLast).trim() : bornFirst) + ")";
-      // add it where the name first appears, or on its own if no sentence uses the name yet
-      var at0 = out.findIndex(function(t){ return t.indexOf(first + " ") === 0; });
-      if(at0 === 0) out[0] = named + out[0].slice(first.length);
-      else out.unshift(named + ".");
+    if(dead){
+      if(p.deathDate || p.deathPlace) both(["died ", "died "], (when(p.deathDate, p.deathDateApprox) + at(p.deathPlace)).trim() + ".");
+      if(p.causeOfDeath) out.push("The cause of death was " + p.causeOfDeath + ".");
+      if(p.burialPlace) both(["was ", who === "They" ? "were " : "was "], "buried in " + p.burialPlace + ".");
     }
+    if(born && !named) out.push(first + " (born " + (bn.last ? (bornFirst + " " + bornLast).trim() : bornFirst) + ").");
     if(out.length) mk("p", { textContent: out.join(" ") });
     addViewRow("Hebrew name", p.hebrewName);
     addViewRow("Bio", p.bio);
@@ -8244,17 +8352,25 @@
     addViewLinkRow("Children", childrenOf(p.id).map(function(c){ return c.id; }), openPersonViewer, name);
     if(!personViewBody.children.length) mk("p", { textContent:"Nothing recorded yet. Use the pencil button to add details." });
   }
+  function isDead(p){
+    if(p.deceased === false) return false;
+    return !!(p.deceased || p.deathDate || p.deathPlace || p.causeOfDeath || p.burialPlace);
+  }
   function renderPanelEdit(p){
-    var maybeLabel = mk("label", { className:"pv-label" });
-    var maybe = mk("input", { type:"checkbox", checked:!!p.maybe }, maybeLabel);
-    maybeLabel.appendChild(document.createTextNode(" Maybe (not confirmed)"));
-    maybe.onchange = function(){ p.maybe = maybe.checked; savePeople(); renderTree(true); };
-    mk("h3", { textContent:"Name" });
+    function head(t){ mk("h3", { textContent:t }); }
+    function check(label, on, change, parent){
+      var l = mk("label", { className:"pv-label" }, parent);
+      var c = mk("input", { type:"checkbox", checked:on }, l);
+      l.appendChild(document.createTextNode(" " + label));
+      c.onchange = function(){ change(c.checked); savePeople(); };
+    }
+    function redraw(){ savePeople(); renderTree(true); openPersonViewer(p.id); }
     function nameBox(label, value, save){
       mk("label", { className:"pv-label", textContent:label });
       var i = mk("input", { value:value || "", ariaLabel:label });
       i.onchange = function(){ save(i); savePeople(); renderTree(true); personViewTitle.textContent = personLabel(p); };
     }
+    head("Name");
     [["firstName", "First name", "lastName"], ["lastName", "Last name", "firstName"]].forEach(function(k){
       nameBox(k[1], p[k[0]], function(i){
         if(i.value.trim() || p[k[2]]) p[k[0]] = i.value.trim(); else i.value = p[k[0]];
@@ -8268,7 +8384,66 @@
       });
     });
     field(p, "hebrewName", "Hebrew name");
-    mk("h3", { textContent:"Relatives" });
+    mk("label", { className:"pv-label", textContent:"Gender" });
+    [["M", "Male"], ["F", "Female"], ["O", "Other"]].forEach(function(g){
+      check(g[1], p.sex === g[0], function(on){ p.sex = on ? g[0] : "U"; redraw(); });
+    });
+
+    head("Birth");
+    field(p, "birthDate", "Date of birth", null, "e.g. May 4, 1923");
+    check("Approximate date", !!p.birthDateApprox, function(on){ p.birthDateApprox = on; });
+    field(p, "birthPlace", "Place of birth");
+    check("This person is deceased", isDead(p), function(on){ p.deceased = on; redraw(); });
+
+    head("Life");
+    field(p, "profession", "Profession");
+    field(p, "bio", "Bio");
+    btn("+ Add partner", function(){ addSpouse(p.id); });
+    p.partnerIds.forEach(function(id){
+      var o = findPerson(id);
+      if(!o) return;
+      mk("label", { className:"pv-label", textContent:"Marriage to " + personLabel(o) });
+      var m = (p.marriages || {})[id] || { date:"", place:"" };
+      var d = mk("input", { value:formatDate(m.date), placeholder:"Date of marriage" });
+      var w = mk("input", { value:m.place, placeholder:"Place of marriage" });
+      d.onchange = w.onchange = function(){
+        d.value = formatDate(d.value.trim()); m.date = d.value; m.place = w.value.trim();
+        (p.marriages = p.marriages || {})[id] = m;
+        (o.marriages = o.marriages || {})[p.id] = m;
+        savePeople();
+      };
+    });
+    (p.sections || []).forEach(function(x, idx){
+      var box = mk("div", { className:"pv-box" });
+      var t = mk("input", { value:x.title, placeholder:"Title" }, box);
+      var a = mk("textarea", { value:x.text, placeholder:"Write here", rows:5 }, box);
+      t.onchange = a.onchange = function(){ x.title = t.value.trim(); x.text = a.value; savePeople(); };
+      btn("Remove box", function(){
+        appConfirm("Remove this box and its text?", function(ok){ if(ok){ p.sections.splice(idx, 1); redraw(); } });
+      }, box);
+    });
+    btn("+ Add an information box", function(){ (p.sections = p.sections || []).push({ title:"", text:"" }); redraw(); });
+
+    renderDocPicker(p);
+
+    head("Lived in");
+    var places = mk("div");
+    renderPlacesEditor(places, p.placesLived);
+    function savePlaces(){ p.placesLived = readPlacesEditor(places); savePeople(); }
+    places.addEventListener("change", savePlaces);
+    places.addEventListener("click", function(e){ if(e.target.className === "place-remove-btn") savePlaces(); });
+    btn("+ Add a place", function(){ places._addRow(); });
+
+    if(isDead(p)){
+      head("Death");
+      field(p, "deathDate", "Date of death");
+      check("Approximate date", !!p.deathDateApprox, function(on){ p.deathDateApprox = on; });
+      field(p, "causeOfDeath", "Cause of death");
+      field(p, "deathPlace", "Place of death");
+      field(p, "burialPlace", "Burial place", null, "Cemetery, town, plot");
+    }
+
+    head("Relatives");
     var options = people.filter(function(x){ return x.id !== p.id; }).map(function(x){ return { id:x.id, label:personLabel(x) }; });
     function relatives(label, ids, apply){
       mk("label", { className:"pv-label", textContent:label });
@@ -8278,7 +8453,7 @@
       new MutationObserver(function(){
         var now = readPicker(box);
         if(now.join() === last) return;
-        last = now.join(); apply(now); savePeople(); renderTree(true); openPersonViewer(p.id);
+        last = now.join(); apply(now); redraw();
       }).observe(box, { childList:true, subtree:true });
     }
     relatives("Parents", p.parentIds, function(ids){ p.parentIds = ids; });
@@ -8296,83 +8471,15 @@
         if(ids.indexOf(o.id) !== -1) o.parentIds.push(p.id);
       });
     });
-    btn("+ Add partner", function(){ addSpouse(p.id); });
-    mk("label", { className:"pv-label", textContent:"He or she" });
-    var sex = mk("select", { ariaLabel:"He or she" });
-    [["", "Not set (they)"], ["M", "He"], ["F", "She"]].forEach(function(o){ mk("option", { value:o[0], textContent:o[1] }, sex); });
-    sex.value = p.sex || "";
-    sex.onchange = function(){ p.sex = sex.value; savePeople(); renderTree(true); };
-    p.partnerIds.forEach(function(id){
-      var o = findPerson(id);
-      if(!o) return;
-      mk("h3", { textContent:"Marriage to " + personLabel(o) });
-      var m = (p.marriages || {})[id] || { date:"", place:"" };
-      var d = mk("input", { value:formatDate(m.date), placeholder:"Date of marriage" });
-      var w = mk("input", { value:m.place, placeholder:"Place of marriage" });
-      d.onchange = w.onchange = function(){
-        d.value = formatDate(d.value.trim()); m.date = d.value; m.place = w.value.trim();
-        (p.marriages = p.marriages || {})[id] = m;
-        (o.marriages = o.marriages || {})[p.id] = m;
-        savePeople();
-      };
-    });
-    mk("h3", { textContent:"Birth" });
-    field(p, "birthDate", "Date of birth", null, "e.g. 4 May 1923");
-    (function(){
-      var l = mk("label", { className:"pv-label" });
-      var c = mk("input", { type:"checkbox", checked:!!p.birthDateApprox }, l);
-      l.appendChild(document.createTextNode(" Approximate date"));
-      c.onchange = function(){ p.birthDateApprox = c.checked; savePeople(); };
-    })();
-    field(p, "birthPlace", "Place of birth");
-    mk("h3", { textContent:"Where they lived" });
-    var places = mk("div");
-    renderPlacesEditor(places, p.placesLived);
-    function savePlaces(){ p.placesLived = readPlacesEditor(places); savePeople(); }
-    places.addEventListener("change", savePlaces);
-    places.addEventListener("click", function(e){ if(e.target.className === "place-remove-btn") savePlaces(); });
-    btn("+ Add a place", function(){ places._addRow(); });
-    mk("h3", { textContent:"Life" });
-    field(p, "profession", "Profession");
-    field(p, "bio", "Bio");
-    mk("h3", { textContent:"Death and burial" });
-    var lbl = mk("label", { className:"pv-label" });
-    var gone = mk("input", { type:"checkbox", checked:!!p.deceased }, lbl);
-    lbl.appendChild(document.createTextNode(" This person has died"));
-    gone.onchange = function(){ p.deceased = gone.checked; savePeople(); };
-    field(p, "deathDate", "Date of death");
-    (function(){
-      var l = mk("label", { className:"pv-label" });
-      var c = mk("input", { type:"checkbox", checked:!!p.deathDateApprox }, l);
-      l.appendChild(document.createTextNode(" Approximate date"));
-      c.onchange = function(){ p.deathDateApprox = c.checked; savePeople(); };
-    })();
-    field(p, "deathPlace", "Place of death");
-    field(p, "causeOfDeath", "Cause of death");
-    field(p, "burialPlace", "Burial place", null, "Cemetery, town, plot");
-    mk("h3", { textContent:"Source" });
+
+    head("Source");
     field(p, "source", "Where this information comes from", null, "Record, book, relative, web link");
-    mk("h3", { textContent:"Stories and other information" });
-    (p.sections || []).forEach(function(x, idx){
-      var box = mk("div", { className:"pv-box" });
-      var t = mk("input", { value:x.title, placeholder:"Title" }, box);
-      var a = mk("textarea", { value:x.text, placeholder:"Write here", rows:5 }, box);
-      t.onchange = a.onchange = function(){ x.title = t.value.trim(); x.text = a.value; savePeople(); };
-      btn("Remove box", function(){
-        appConfirm("Remove this box and its text?", function(ok){
-          if(ok){ p.sections.splice(idx, 1); savePeople(); openPersonViewer(p.id); }
-        });
-      }, box);
-    });
-    btn("+ Add an information box", function(){
-      (p.sections = p.sections || []).push({ title:"", text:"" });
-      savePeople(); openPersonViewer(p.id);
-    });
-    renderDocPicker(p);
+    check("Maybe (not confirmed)", !!p.maybe, function(on){ p.maybe = on; renderTree(true); });
     mk("p", { className:"pv-label", textContent:"Changes save when you leave a field." });
     btn("Delete person", function(){
       appConfirm('Delete "' + personLabel(p) + '"? This removes them from the tree and unlinks them from relatives.', function(ok){
         if(!ok) return;
+        p.gone = true;
         people = people.filter(function(x){ return x.id !== p.id; });
         people.forEach(function(x){
           x.parentIds = x.parentIds.filter(function(i){ return i !== p.id; });
@@ -8484,12 +8591,16 @@
   }
   function renderBranches(){
     var sel = document.getElementById("branch-person"), chosen = sel.value;
-    sel.innerHTML = "";
-    mk("option", { value:"", textContent:"Choose a person" }, sel);
-    people.slice().sort(function(a, b){ return personLabel(a).localeCompare(personLabel(b)); }).forEach(function(p){
-      mk("option", { value:p.id, textContent:personLabel(p) }, sel);
-    });
-    sel.value = chosen;
+    var names = people.map(function(p){ return p.id + " " + personLabel(p); }).join("\n");
+    if(names !== branchOptionsKey){
+      branchOptionsKey = names;
+      sel.innerHTML = "";
+      mk("option", { value:"", textContent:"Choose a person" }, sel);
+      people.slice().sort(function(a, b){ return personLabel(a).localeCompare(personLabel(b)); }).forEach(function(p){
+        mk("option", { value:p.id, textContent:personLabel(p) }, sel);
+      });
+      sel.value = chosen;
+    }
     var list = document.getElementById("branch-list");
     list.innerHTML = "";
     getBranches().forEach(function(b){
@@ -8544,20 +8655,17 @@
       treeSvg.setAttribute("viewBox", (pos.x + 85 - cur.w / 2) + " " + (pos.y + 38 - cur.h / 2) + " " + cur.w + " " + cur.h);
     }
   };
-  var MALE = " aaron abe abraham adam alan albert alexander alfred allan andrew anthony arnold arthur asher avi barry barnett benjamin ben bernard brian bruce carl charles chaim daniel david dennis donald douglas edward eli elias elijah emanuel eric ethan eugene ezra frank fred gary george gerald harold harry harvey henry herbert herman howard hyman ian irving irwin isaac isidore israel jack jacob james jason jeffrey jeremy jerome jerry jesse john jonathan joseph joshua julius justin kenneth kevin larry lawrence leo leon leonard lewis louis lucas mark martin matthew max maurice meyer michael mitchell morris mortimer moses moshe murray nathan nathaniel neil noah norman oscar patrick paul peter philip phillip ralph raymond richard robert roger ronald ross russell ryan samuel saul scott seth sheldon simon solomon stanley stephen steven stuart theodore thomas timothy tyler victor walter warren william yaakov yitzchak zachary ", FEMALE = " abigail ada adele alice alison allison amanda amy andrea ann anna anne annette annie audrey barbara beatrice becky bella bertha beth betty beverly blanche bonnie brenda carol carole caroline catherine cecilia charlotte chaya cheryl christine cindy claire clara claudia cynthia deborah debra denise diana diane dina dora doris dorothy edith edna eileen elaine eleanor elena elizabeth ella ellen elsie emily emma esther ethel eva eve evelyn fannie fanny florence frances freda frieda gail gertrude gladys gloria golda grace hannah harriet hazel heather helen ida irene iris isabella jacqueline jane janet janice jean jennifer jessica jill joan joanne jodi josephine joyce judith judy julia julie june karen kate katherine kathleen kathryn kim laura lauren leah lena lillian lillie linda lisa lois lori lorraine louise lucille lucy lynn madeline mae margaret marilyn marion marjorie marlene martha mary maureen melissa michelle mildred minnie miriam molly muriel nancy natalie nettie nicole nina norma olivia pamela patricia paula pauline pearl peggy phyllis rachel rebecca renee rhoda rhonda rita roberta rochelle rosa rose rosalind roslyn ruth sadie sally samantha sandra sara sarah selma shari sharon sheila shirley sonia sophia sophie stacey stephanie susan suzanne sylvia tamara teresa theresa tillie tina vera victoria violet virginia vivian wendy yetta yvette zelda ";
-  document.getElementById("tree-fill-sex").onclick = function(){
-    var he = 0, she = 0, skipped = [];
+  // checks Male or Female from the first name, only where nothing has been chosen
+  function fillGenders(){
+    var MALE = " aaron abe abraham adam alan albert alexander alfred allan andrew anthony arnold arthur asher avi barry barnett benjamin ben bernard brian bruce carl charles chaim daniel david dennis donald douglas edward eli elias elijah emanuel eric ethan eugene ezra frank fred gary george gerald harold harry harvey henry herbert herman howard hyman ian irving irwin isaac isidore israel jack jacob james jason jeffrey jeremy jerome jerry jesse john jonathan joseph joshua julius justin kenneth kevin larry lawrence leo leon leonard lewis louis lucas mark martin matthew max maurice meyer michael mitchell morris mortimer moses moshe murray nathan nathaniel neil noah norman oscar patrick paul peter philip phillip ralph raymond richard robert roger ronald ross russell ryan samuel saul scott seth sheldon simon solomon stanley stephen steven stuart theodore thomas timothy tyler victor walter warren william yaakov yitzchak zachary avraham avrum baruch dov hershel hirsch lazar leib mendel mordechai pinchas reuven shlomo shmuel tzvi velvel yakov yehuda yisrael yosef zalman zev isaak abba elliot elliott jay joel mel milton nat sol irv seymour stuart jared josh mike joe jim bob bill tom steve dan dave andy matt nick tony ron don ken greg gregory keith craig todd brett brandon justin dylan logan liam mason aiden caleb owen luke evan gavin ari noam eitan itai nadav ilan ", FEMALE = " abigail ada adele alice alison allison amanda amy andrea ann anna anne annette annie audrey barbara beatrice becky bella bertha beth betty beverly blanche bonnie brenda carol carole caroline catherine cecilia charlotte chaya cheryl christine cindy claire clara claudia cynthia deborah debra denise diana diane dina dora doris dorothy edith edna eileen elaine eleanor elena elizabeth ella ellen elsie emily emma esther ethel eva eve evelyn fannie fanny florence frances freda frieda gail gertrude gladys gloria golda grace hannah harriet hazel heather helen ida irene iris isabella jacqueline jane janet janice jean jennifer jessica jill joan joanne jodi josephine joyce judith judy julia julie june karen kate katherine kathleen kathryn kim laura lauren leah lena lillian lillie linda lisa lois lori lorraine louise lucille lucy lynn madeline mae margaret marilyn marion marjorie marlene martha mary maureen melissa michelle mildred minnie miriam molly muriel nancy natalie nettie nicole nina norma olivia pamela patricia paula pauline pearl peggy phyllis rachel rebecca renee rhoda rhonda rita roberta rochelle rosa rose rosalind roslyn ruth sadie sally samantha sandra sara sarah selma shari sharon sheila shirley sonia sophia sophie stacey stephanie susan suzanne sylvia tamara teresa theresa tillie tina vera victoria violet virginia vivian wendy yetta yvette zelda bayla bluma breindel chana chava devorah dvora feiga gittel henya hinda malka mindel nechama perel raizel rivka shaina sheindel shifra tova tzipora yehudit zissel batya ahuva aviva orly shira talia tali maya mia ava chloe zoe lily abby maddie madison kayla kaitlyn jenna jenny amber ashley brittany courtney danielle gabrielle natasha valerie monica marcia sue liz kathy patty debbie cindy sherry gail lynne bev dotty dolly mollie sadye bessie yetta ida ", changed = false;
     people.forEach(function(p){
       if(p.sex) return;
       var n = " " + String(p.firstName || "").trim().toLowerCase().split(/[\s-]+/)[0] + " ";
-      if(MALE.indexOf(n) !== -1){ p.sex = "M"; he++; }
-      else if(FEMALE.indexOf(n) !== -1){ p.sex = "F"; she++; }
-      else skipped.push(personLabel(p));
+      var g = MALE.indexOf(n) !== -1 ? "M" : FEMALE.indexOf(n) !== -1 ? "F" : "";
+      if(g){ p.sex = g; changed = true; }
     });
-    savePeople(); renderTree(true);
-    var box = document.getElementById("tree-fill-result");
-    box.textContent = "Set " + he + " to He and " + she + " to She." + (skipped.length ? " Skipped (" + skipped.length + "): " + skipped.sort().join("; ") : " Nothing skipped.");
-  };
+    if(changed) savePeople();
+  }
   // ---------------- relationships ----------------
   function sexWord(id, m, f, n){ var x = findPerson(id).sex; return x === "M" ? m : x === "F" ? f : n; }
   function ancestorsOf(id){
@@ -8613,25 +8721,34 @@
     while(from[path[0]]) path.unshift(from[path[0]]);
     return path;
   }
-  // e.g. "great grandmother's uncle" or "first cousin's wife"
-  function relationWords(a, b){
+  function anyStep(x){ return parentsOf(x).concat(kidsOf(x), findPerson(x).partnerIds); }
+  // a short list of [relationship, person] steps leading from a to b
+  function relationSteps(a, b){
     var direct = bloodWord(a, b);
-    if(direct) return direct;
-    var path = route(a, b, function(x){
-      var family = {};
-      ancestorsOf(x).ids.forEach(function(anc){
-        var down = [anc];
-        for(var i = 0; i < down.length; i++){
-          family[down[i]] = true;
-          kidsOf(down[i]).forEach(function(k){ if(down.indexOf(k) === -1) down.push(k); });
-        }
-      });
-      return findPerson(x).partnerIds.concat(Object.keys(family));
-    });
+    if(direct) return [[direct, b]];
+    if(findPerson(a).partnerIds.indexOf(b) !== -1) return [[partnerWord(b), b]];
+    // your partner's nieces and nephews are yours too
+    var shared = findPerson(a).partnerIds.filter(findPerson).map(function(x){ return bloodWord(x, b); })
+      .filter(function(w){ return w && /(nephew|niece)$/.test(w); })[0];
+    if(shared) return [[shared, b]];
+    var path = route(a, b, anyStep);
     if(!path) return null;
-    return path.slice(1).map(function(id, i){
-      return findPerson(path[i]).partnerIds.indexOf(id) !== -1 ? partnerWord(id) : bloodWord(path[i], id);
-    }).join("\u2019s ");
+    var steps = [];
+    for(var i = 0; i < path.length - 1; ){
+      var j = path.length - 1, word = null;
+      for(; j > i; j--){
+        word = findPerson(path[i]).partnerIds.indexOf(path[j]) !== -1 ? partnerWord(path[j]) : bloodWord(path[i], path[j]);
+        if(word) break;
+      }
+      if(!word){ j = i + 1; word = "relative"; }
+      steps.push([word, path[j]]);
+      i = j;
+    }
+    return steps;
+  }
+  function relationWords(a, b){
+    var steps = relationSteps(a, b);
+    return steps ? steps.map(function(x){ return x[0]; }).join("\u2019s ") : null;
   }
   function relationToMe(id){
     if(!findPerson(meId)) return "";
@@ -8645,17 +8762,13 @@
     out.innerHTML = "";
     if(!a || !b) return;
     if(a === b){ out.textContent = "Choose two different people."; return; }
-    var path = route(a, b, function(x){ return parentsOf(x).concat(kidsOf(x), findPerson(x).partnerIds); });
-    if(!path){ out.textContent = "No recorded connection between them."; return; }
+    byId = null; kidCache = null;
+    var steps = relationSteps(a, b);
+    if(!steps){ out.textContent = "No recorded connection between them."; return; }
     function name(id){ return personLabel(findPerson(id)); }
     mk("p", { textContent: name(b) + " is " + name(a) + "\u2019s " + relationWords(a, b) + "." }, out);
     mk("div", { textContent: name(a) }, out);
-    path.slice(1).forEach(function(id, i){
-      var prev = path[i];
-      var step = parentsOf(prev).indexOf(id) !== -1 ? upWord(id, 1) :
-        findPerson(prev).partnerIds.indexOf(id) !== -1 ? partnerWord(id) : sexWord(id, "son", "daughter", "child");
-      mk("div", { textContent: "\u2193 " + step + ": " + name(id) }, out);
-    });
+    steps.forEach(function(x){ mk("div", { textContent: "\u2193 " + x[0] + ": " + name(x[1]) }, out); });
   }
   function fillRelationshipLists(){
     ["rel-a", "rel-b"].forEach(function(key){
@@ -8690,6 +8803,25 @@
       else done({ driveId:fileId, caption:"" });
     });
   }
+  var movingPhoto = false;
+  function movePhotosToDrive(){
+    if(movingPhoto || !driveOn()) return;
+    var src = null;
+    people.some(function(p){ return (p.photos || []).some(function(ph){ if(/^data:/.test(ph.src || "")){ src = ph.src; return true; } return false; }); });
+    if(!src) return;
+    movingPhoto = true;
+    fetch(src).then(function(r){ return r.blob(); }).then(function(blob){
+      window.__driveApi.uploadBinary(blob, "family-photo-" + uid("") + ".jpg", "image/jpeg", function(err, fileId){
+        movingPhoto = false;
+        if(err) return; // try again later
+        // look the picture up again in case the tree was reloaded from Drive meanwhile
+        people.forEach(function(p){ (p.photos || []).forEach(function(ph){ if(ph.src === src){ ph.driveId = fileId; delete ph.src; } }); });
+        savePeople();
+        movePhotosToDrive();
+      });
+    }).catch(function(){ movingPhoto = false; });
+  }
+  setInterval(movePhotosToDrive, 10000);
   function showPhoto(img, ph){
     if(!ph.driveId){ img.src = ph.src; return; }
     if(photoUrls[ph.driveId]){ img.src = photoUrls[ph.driveId]; return; }
@@ -8930,7 +9062,7 @@
     var box = document.getElementById("gedcom-files");
     box.innerHTML = "";
     gedcoms.forEach(function(g){
-      var row = mk("div", { className:"pv-label", textContent:g.name + (g.driveId ? " (in Google Drive)" : " (in this browser) ") }, box);
+      var row = mk("div", { className:"pv-label", textContent:g.name + (g.driveId ? " (in Google Drive)" : " (saved with your Drive data) ") }, box);
       if(!g.driveId) btn("Save to Drive", function(){
         if(window.__driveApi && window.__driveApi.isConnected()) uploadGedcom(g, new Blob([g.text || ""], { type:"text/plain" }));
         else appAlert("Connect Google Drive first.");
@@ -8979,7 +9111,13 @@
   var activeActionsPersonId = null;
 
   var openUp = {}, openDown = {}, openFor = null;
-  function kidsOf(id){ return people.filter(function(c){ return drawnParents(c.id).indexOf(id) !== -1; }).map(function(c){ return c.id; }); }
+  function kidsOf(id){
+    if(!kidCache){
+      kidCache = {};
+      people.forEach(function(c){ drawnParents(c.id).forEach(function(x){ (kidCache[x] || (kidCache[x] = [])).push(c.id); }); });
+    }
+    return (kidCache[id] || []).slice();
+  }
   function parentsOf(id){ return findPerson(id).parentIds.filter(findPerson); }
   function computeVisibleSet(focusId){
     var visible = {}, levelOf = {};
@@ -9038,6 +9176,7 @@
     return ids;
   }
   var openSiblings = {}, shownSibling = {}, sibToggles = {}, sibHidden = {};
+  var coupleSide = {};
   function layoutTree(visible, levelOf){
     var NODE_W = 170, NODE_H = 76, GAP_X = 26, PARTNER_GAP = 26, GAP_Y = 130;
     var levels = {};
@@ -9134,6 +9273,12 @@
       return n;
     }
     // reorder families and couples from their relatives' positions, keeping the best order found
+    function remembered(u){
+      var first = u.length === 2 && coupleSide[u.slice().sort().join()];
+      if(first && u[0] !== first) u.reverse();
+      return !!first;
+    }
+    rows.forEach(function(r){ r.forEach(remembered); });
     rows.forEach(byAge);
     number();
     var best, bestScore = Infinity;
@@ -9143,13 +9288,14 @@
       if(c < bestScore){ bestScore = c; best = rows.map(function(r){ return r.map(function(u){ return u.slice(); }); }); }
     }
     keep();
-    for(var pass = 0; pass < 12 && bestScore; pass++){
+    var started = Date.now();
+    for(var pass = 0; pass < 12 && bestScore && Date.now() - started < 300; pass++){
       var up = pass % 2 === 0;
       (up ? rows : rows.slice().reverse()).forEach(function(r){
         r.forEach(function(u){
           if(u.length === 2){
             var k = u.map(function(id){ var n = neighbors(id, up); return n.length ? mean(n.map(function(x){ return slot[x]; })) : null; });
-            if(k[0] !== null && k[1] !== null && k[0] > k[1]) u.reverse();
+            if(k[0] !== null && k[1] !== null && k[0] > k[1] && !coupleSide[u.slice().sort().join()]) u.reverse();
           }
           var all = [];
           u.forEach(function(id){ neighbors(id, up).forEach(function(x){ all.push(slot[x]); }); });
@@ -9161,11 +9307,11 @@
       });
       keep();
       // then try swapping neighbors
-      if(links.length < 400) rows.forEach(function(r){
+      if(links.length < 100) rows.forEach(function(r){
         for(var i = 0; i < r.length; i++){
           [i + 1, -1].forEach(function(j){
             var before = crossings(), saved = r.slice();
-            if(j < 0){ if(r[i].length < 2) return; r[i].reverse(); byAge(r); }
+            if(j < 0){ if(r[i].length < 2 || coupleSide[r[i].slice().sort().join()]) return; r[i].reverse(); byAge(r); }
             else { if(j >= r.length) return; var t = r[i]; r[i] = r[j]; r[j] = t; byAge(r); }
             number();
             if(crossings() >= before){
@@ -9179,6 +9325,7 @@
       keep();
     }
     rows = best;
+    rows.forEach(function(r){ r.forEach(function(u){ if(u.length === 2){ remembered(u); coupleSide[u.slice().sort().join()] = u[0]; } }); });
 
     var positions = {};
     function width(u){ return u.length * NODE_W + (u.length - 1) * PARTNER_GAP; }
@@ -9276,10 +9423,13 @@
   }
 
   var lastPositions = {};
+  var layoutCache = new Map(), drawnKey = null, updateSelection = null, branchOptionsKey = null;
   function renderTree(keepView, anchorId){
-    treeLayer.innerHTML = "";
+    byId = null; kidCache = null; childIdx = null;
+    fillGenders();
     renderBranches();
     if(people.length === 0){
+      treeLayer.innerHTML = ""; drawnKey = null;
       treeEmptyState.classList.add("show");
       return;
     }
@@ -9400,7 +9550,7 @@
         done[key] = true;
         var kids = people.filter(function(x){ return !hidden[x.id] && drawnParents(x.id).slice().sort().join() === key; })
           .map(function(x){ return x.id; }).sort(function(a, b){ return birthOrder(a) - birthOrder(b); });
-        if(kids.length < 4) continue;
+        if(kids.length < 3) continue;
         var drawn = kids.filter(function(id){ return visible[id]; });
         var line = drawn.filter(function(id){ return direct[id]; });
         var one = line[0] || (drawn.indexOf(shownSibling[key]) !== -1 ? shownSibling[key] : drawn[0]);
@@ -9443,7 +9593,13 @@
         if(kids.length) group.forEach(function(x){ levelOf[x.id] = Math.min.apply(null, kids) - 1; });
       });
     }
-    var layout = layoutTree(visible, levelOf);
+    var shape = dataVersion + "|" + Object.keys(visible).map(function(id){ return id + ":" + levelOf[id]; }).join() + "|" + Object.keys(sibToggles).join();
+    var layout = layoutCache.get(shape);
+    if(!layout){
+      layout = layoutTree(visible, levelOf);
+      if(layoutCache.size > 30) layoutCache.clear();
+      layoutCache.set(shape, layout);
+    }
     var positions = layout.positions, NODE_W = layout.NODE_W, NODE_H = layout.NODE_H;
 
     var maxX = 0, maxY = 0, minX = 0, minY = 0;
@@ -9468,6 +9624,11 @@
     }
 
     lastPositions = positions;
+    var key = JSON.stringify([shape, meId, !!members, showAll, sibToggles, openUp, openDown, matchIds]);
+    if(key === drawnKey && updateSelection){ updateSelection(); return; }
+    drawnKey = key;
+    treeLayer.innerHTML = "";
+    var nodes = {};
     var ns = "http://www.w3.org/2000/svg";
     function el(tag, attrs){
       var e = document.createElementNS(ns, tag);
@@ -9476,6 +9637,35 @@
     }
 
     drawConnectors(el, positions, NODE_W, NODE_H, visible);
+
+    // moves the gold outline and the View / Edit buttons without redrawing anything else
+    updateSelection = function(){
+      Object.keys(nodes).forEach(function(id){
+        nodes[id].querySelector("rect").classList.toggle("focused", id === focusPersonId);
+        var old = nodes[id].querySelector(".tree-node-actions");
+        if(old) old.remove();
+      });
+      var id = activeActionsPersonId, g = nodes[id];
+      if(!g) return;
+        var ag = el("g", { transform: "translate(0," + (NODE_H + 6) + ")", "class": "tree-node-actions" });
+        var half = (NODE_W - 6) / 2;
+        var rel = relationToMe(id), shift = rel ? 20 : 0;
+        if(rel){
+          var rt = el("text", { x: NODE_W / 2, y: 12, "text-anchor": "middle", class: "tree-node-years" });
+          rt.textContent = rel;
+          ag.appendChild(rt);
+        }
+        [["View", function(){ openPersonViewer(id, "view"); }],
+         ["Edit", function(){ openPersonViewer(id, "edit"); }]].forEach(function(a, i){
+          var b = el("g", { transform: "translate(" + (i % 2) * (half + 6) + "," + (Math.floor(i / 2) * 28 + shift) + ")" });
+          b.appendChild(el("rect", { x: 0, y: 0, width: half, height: 24 }));
+          var t = el("text", { x: half / 2, y: 16 }); t.textContent = a[0];
+          b.appendChild(t);
+          b.addEventListener("click", function(e){ e.stopPropagation(); a[1](); });
+          ag.appendChild(b);
+        });
+        g.appendChild(ag);
+    };
 
     function splitNameForBox(name){
       if(name.length <= 18) return [name];
@@ -9537,57 +9727,41 @@
         activeActionsPersonId = id;
         renderTree(true);
       });
-      if(activeActionsPersonId === id){
-        var ag = el("g", { transform: "translate(0," + (NODE_H + 6) + ")", "class": "tree-node-actions" });
-        var half = (NODE_W - 6) / 2;
-        var rel = relationToMe(id), shift = rel ? 20 : 0;
-        if(rel){
-          var rt = el("text", { x: NODE_W / 2, y: 12, "text-anchor": "middle", class: "tree-node-years" });
-          rt.textContent = rel;
-          ag.appendChild(rt);
-        }
-        [["View", function(){ openPersonViewer(id, "view"); }],
-         ["Edit", function(){ openPersonViewer(id, "edit"); }],
-         [p.collapsed ? "Expand" : "Collapse", function(){ toggleBranch(id); }]].slice(0, members ? 2 : 3).forEach(function(a, i){
-          var b = el("g", { transform: "translate(" + (i % 2) * (half + 6) + "," + (Math.floor(i / 2) * 28 + shift) + ")" });
-          b.appendChild(el("rect", { x: 0, y: 0, width: half, height: 24 }));
-          var t = el("text", { x: half / 2, y: 16 }); t.textContent = a[0];
-          b.appendChild(t);
-          b.addEventListener("click", function(e){ e.stopPropagation(); a[1](); });
-          ag.appendChild(b);
-        });
-        g.appendChild(ag);
-      }
-      if(!members && p.collapsed && activeActionsPersonId !== id){
-        var more = el("text", { x: NODE_W / 2, y: NODE_H + 30, "text-anchor": "middle", class: "tree-node-name" });
-        more.textContent = "\u25B8 collapsed";
-        more.addEventListener("click", function(e){ e.stopPropagation(); toggleBranch(id); });
-        g.appendChild(more);
-      }
+      nodes[id] = g;
       treeLayer.appendChild(g);
     });
-    if(!showAll){
+    if(!members){
       var offered = {};
       Object.keys(visible).forEach(function(id){
         var pos = positions[id];
         if(!pos) return;
-        [[openDown, kidsOf(id), NODE_H - 20, "children"], [openUp, parentsOf(id), 2, "parents"]].forEach(function(way){
-          var open = way[0], rel = way[1];
-          var missing = rel.filter(function(x){ return !visible[x] && !sibHidden[x]; });
-          if(!open[id] && (!missing.length || (open === openDown && findPerson(id).collapsed))) return;
-          // one button per couple when they share the same relatives
-          var key = way[3] + rel.slice().sort().join();
+        function button(key, y, open, what, act){
           if(offered[key]) return;
           offered[key] = true;
-          var b = el("g", { class:"tree-sib", transform:"translate(" + (pos.x + NODE_W - 20) + "," + (pos.y + way[2]) + ")" });
+          var b = el("g", { class:"tree-sib", transform:"translate(" + (pos.x + NODE_W - 20) + "," + (pos.y + y) + ")" });
           b.appendChild(el("rect", { width:18, height:18, rx:3 }));
-          var tip = el("title"); tip.textContent = (open[id] ? "Hide " : "Show ") + way[3]; b.appendChild(tip);
+          var tip = el("title"); tip.textContent = (open ? "Hide " : "Show ") + what; b.appendChild(tip);
           var t = el("text", { x:9, y:9, "text-anchor":"middle", "dominant-baseline":"central" });
-          t.textContent = open[id] ? "\u2212" : "+";
+          t.textContent = open ? "\u2212" : "+";
           b.appendChild(t);
-          b.addEventListener("click", function(e){ e.stopPropagation(); open[id] = !open[id]; renderTree(true, id); });
+          b.addEventListener("click", function(e){ e.stopPropagation(); act(); renderTree(true, id); });
           treeLayer.appendChild(b);
-        });
+        }
+        var p = findPerson(id), kids = kidsOf(id).filter(function(x){ return !sibHidden[x]; });
+        if(kids.length){
+          var shown = !p.collapsed && kids.every(function(x){ return visible[x]; });
+          button("c" + kids.slice().sort().join(), NODE_H - 20, shown, "children", function(){
+            [p].concat(p.partnerIds.map(findPerson)).forEach(function(o){
+              if(!o) return;
+              o.collapsed = shown; openDown[o.id] = !shown;
+            });
+            savePeople();
+          });
+        }
+        var ups = parentsOf(id);
+        if(ups.length && (openUp[id] || ups.some(function(x){ return !visible[x] && !sibHidden[x]; }))){
+          button("p" + ups.slice().sort().join(), 2, !!openUp[id], "parents", function(){ openUp[id] = !openUp[id]; });
+        }
       });
     }
     Object.keys(sibToggles).forEach(function(id){
@@ -9612,6 +9786,7 @@
       });
       treeLayer.appendChild(box);
     });
+    updateSelection();
   }
   var treeSearchInput = document.getElementById("tree-search");
   var treeSearchResults = document.getElementById("tree-search-results");
@@ -9700,7 +9875,7 @@
   window.addEventListener("mouseup", function(){ panning = false; treeSvg.classList.remove("panning"); });
   treeSvg.addEventListener("click", function(){
     if(panMoved) return;
-    if(activeActionsPersonId){ activeActionsPersonId = null; renderTree(); }
+    if(activeActionsPersonId){ activeActionsPersonId = null; if(updateSelection) updateSelection(); }
   });
   treeSvg.addEventListener("wheel", function(e){
     e.preventDefault();
