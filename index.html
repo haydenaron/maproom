@@ -2061,6 +2061,8 @@
   .tree-sib{ cursor:pointer; }
   .tree-sib rect{ fill:var(--panel); stroke:#fff; }
   .tree-sib text{ fill:#fff; font-size:13px; }
+  #tree-layer .tree-node-box.maybe-box:not(.focused):not(.is-me){ stroke:none; }
+  #tree-layer .maybe-outline{ fill:none; stroke:#ff4d4d; stroke-width:2; pointer-events:none; }
   #tree-layer .tree-link.maybe{ stroke:#ff4d4d; }
 
   .place-row{
@@ -8383,6 +8385,22 @@
       both(is, "married to " + (((o.firstName || "") + " " + (o.lastName || "")).trim() || "Unnamed") + ".");
       if(m.date || m.place) out.push("They got married" + when(m.date) + at(m.place) + ".");
     });
+    var kids = kidsOf(p.id).sort(function(x, y){ return birthOrder(x) - birthOrder(y); });
+    if(kids.length){
+      // the parent's age when each child was born; "about" when only years are known
+      function ageAt(id){
+        var mine = dateParts(p.birthDate), theirs = dateParts(findPerson(id).birthDate);
+        var y1 = +extractYear(p.birthDate), y2 = +extractYear(findPerson(id).birthDate);
+        if(!y1 || !y2) return "";
+        var age = y2 - y1, exact = !!(mine && mine.d && theirs && theirs.d) && !p.birthDateApprox && !findPerson(id).birthDateApprox;
+        if(exact && theirs.m * 100 + theirs.d < mine.m * 100 + mine.d) age--;
+        return age > 0 ? (exact ? " at age " : " at about age ") + age : "";
+      }
+      var list = kids.map(function(id){ var c = findPerson(id); return (c.firstName || personLabel(c)) + ageAt(id); });
+      var last = list.pop();
+      var text = kids.length + (kids.length === 1 ? " child: " : " children: ") + (list.length ? list.join(", ") + " and " : "") + last + ".";
+      both(dead ? ["had ", "had "] : verb("has", "have"), text);
+    }
     if(dead){
       if(p.deathDate || p.deathPlace) both(["died ", "died "], (when(p.deathDate, p.deathDateApprox) + at(p.deathPlace)).trim() + ".");
       if(p.causeOfDeath) out.push("The cause of death was " + p.causeOfDeath + ".");
@@ -8526,7 +8544,7 @@
 
     head("Source");
     field(p, "source", "Where this information comes from", null, "Record, book, relative, web link");
-    check("Maybe (not confirmed)", !!p.maybe, function(on){ p.maybe = on; renderTree(true); });
+    check("Maybe (not confirmed)", !!p.maybe, function(on){ p.maybe = on; savePeople(); renderTree(true); });
     mk("p", { className:"pv-label", textContent:"Changes save when you leave a field." });
     btn("Delete person", function(){
       if(cutsOffDescendants(p)) return;
@@ -9956,6 +9974,20 @@
       var by = extractYear(p.birthDate), dy = extractYear(p.deathDate);
       var years = (by || dy) ? ((by || "?") + "\u2013" + (dy || "")) : "";
       g.appendChild(el("rect", { width: NODE_W, height: NODE_H, class: "tree-node-box" + (id === focusPersonId ? " focused" : "") + (id === meId ? " is-me" : "") }));
+      if(p.maybe){
+        // red squiggle around the box; a solid gold or blue edge still shows underneath for the selected person or you
+        var corners = [[0,0],[NODE_W,0],[NODE_W,NODE_H],[0,NODE_H]], d = "M0,0";
+        corners.forEach(function(a, i){
+          var b = corners[(i + 1) % 4], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.round(len / 9);
+          var dx = (b[0] - a[0]) / n, dy = (b[1] - a[1]) / n, nx = dy / Math.hypot(dx, dy) * 4, ny = -dx / Math.hypot(dx, dy) * 4;
+          for(var k = 0; k < n; k++){
+            var side = k % 2 ? -1 : 1;
+            d += " Q" + (a[0] + dx * (k + 0.5) + nx * side) + "," + (a[1] + dy * (k + 0.5) + ny * side) + " " + (a[0] + dx * (k + 1)) + "," + (a[1] + dy * (k + 1));
+          }
+        });
+        g.querySelector("rect").classList.add("maybe-box");
+        g.appendChild(el("path", { d:d + "Z", class:"maybe-outline" }));
+      }
       // center the whole block of name and date lines in the box
       var rowsIn = nameLines.map(function(t){ return [t, "tree-node-name"]; });
       if(years) rowsIn.push([years, "tree-node-years"]);
