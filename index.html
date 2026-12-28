@@ -8321,7 +8321,7 @@
   }
   function toggleBranch(id){
     var p = findPerson(id), on = !p.collapsed;
-    [p].concat(p.partnerIds.map(findPerson)).forEach(function(x){ if(x) x.collapsed = on; });
+    branchParents(id).forEach(function(x){ x.collapsed = on; });
     focusPersonId = id;
     savePeople(); renderTree(true);
   }
@@ -8691,7 +8691,7 @@
       });
       p.partnerIds.forEach(expand);
     })(meId);
-    focusPersonId = meId;
+    focusPersonId = meId; keptFor = null;
     activeActionsPersonId = null;
     savePeople();
     renderTree(true);
@@ -8833,8 +8833,10 @@
   // ---------------- merge duplicate records ----------------
   function mergeDuplicates(list, me, branchList){
     function norm(t){ return String(t || "").trim().replace(/\s+/g, " ").toLowerCase(); }
-    function full(p){ return norm((p.firstName || "") + " " + (p.lastName || "")); }
-    var map = {};
+    function exact(p){ return norm((p.firstName || "") + " " + (p.lastName || "")); }
+    // Aharonoff, Aharonof, Aharonow and Aharonov are the same surname written differently
+    function full(p){ return exact(p).replace(/(off|of|ow|ov)(?=\s|$)/g, "ov"); }
+    var map = {}, respelled = [];
     list.forEach(function(p){ map[p.id] = p; });
     function relNames(p){
       var kids = list.filter(function(c){ return c.parentIds.indexOf(p.id) !== -1; }).map(function(c){ return c.id; });
@@ -8868,6 +8870,10 @@
     }
     function merge(keep, drop){
       var extra = [];
+      if(exact(keep) !== exact(drop)){
+        respelled.push(personLabel(keep) + " = " + personLabel(drop));
+        extra.push("Also recorded as: " + ((drop.firstName || "") + " " + (drop.lastName || "")).trim());
+      }
       Object.keys(drop).forEach(function(k){
         if(k === "id" || Array.isArray(drop[k])) return;
         if(k === "marriages"){ keep.marriages = Object.assign({}, drop.marriages, keep.marriages); return; }
@@ -8911,7 +8917,7 @@
     }
     var count = {};
     list.forEach(function(p){ var n = full(p); if(n) (count[n] || (count[n] = [])).push(personLabel(p)); });
-    return { people:list, me:me, branches:branchList, removed:removed,
+    return { people:list, me:me, branches:branchList, removed:removed, respelled:respelled,
       left:Object.keys(count).filter(function(n){ return count[n].length > 1; }).map(function(n){ return count[n][0]; }).sort() };
   }
   document.getElementById("tree-merge").onclick = function(){
@@ -8921,7 +8927,7 @@
     function leftText(left){ return left.length ? " Same name but not clearly the same person, so left alone: " + left.join("; ") : ""; }
     var first = plan();
     if(!first.removed){ out.textContent = "No clear duplicates found." + leftText(first.left); return; }
-    appConfirm("Merge " + first.removed + " duplicate record" + (first.removed === 1 ? "" : "s") + "? Details, relatives, documents and pictures are combined. A backup is saved to Google Drive first.", function(ok){
+    appConfirm("Merge " + first.removed + " duplicate record" + (first.removed === 1 ? "" : "s") + "? Details, relatives, documents and pictures are combined. A backup is saved to Google Drive first." + (first.respelled.length ? " Spelled two ways: " + first.respelled.join("; ") + "." : ""), function(ok){
       if(!ok) return;
       function apply(){
         var r = plan();
@@ -9267,6 +9273,14 @@
   var activeActionsPersonId = null;
 
   var openUp = {}, openDown = {}, openFor = null;
+  // what was on screen when a box was clicked, so selecting someone never closes other branches
+  var kept = {}, keptFor = null;
+  // everyone whose collapsed setting affects this person's children: partners, plus any other recorded parent
+  function branchParents(id){
+    var ids = [id].concat(findPerson(id).partnerIds);
+    kidsOf(id).forEach(function(c){ ids = ids.concat(drawnParents(c)); });
+    return ids.filter(function(x, i){ return ids.indexOf(x) === i; }).map(findPerson).filter(Boolean);
+  }
   function kidsOf(id){
     if(!kidCache){
       kidCache = {};
@@ -9308,6 +9322,7 @@
       frontier.forEach(function(id){ kidsOf(id).forEach(function(c){ addCouple(c, d); below.push(c); }); });
       frontier = below;
     }
+    if(keptFor === focusId) Object.keys(kept).forEach(function(id){ add(id, kept[id]); });
     // anything opened with a + button
     var queue = Object.keys(visible);
     for(var q = 0; q < queue.length; q++){
@@ -9561,18 +9576,48 @@
       var step = Math.min(18, 80 / ends.length);
       rows[y].forEach(function(f){
         rows[y].forEach(function(o){
-          if(o !== f && !f.couple && o.kids.some(function(id){ return Math.abs(positions[id].x + NODE_W / 2 - f.x) < 8; })){
-            f.x += 14; f.min = Math.min(f.min, f.x); f.max = Math.max(f.max, f.x);
+          if(o !== f && !f.moved && o.kids.some(function(id){ return Math.abs(positions[id].x + NODE_W / 2 - f.x) < 8; })){
+            f.x += f.couple ? 9 : 14; f.moved = f.couple; f.min = Math.min(f.min, f.x); f.max = Math.max(f.max, f.x);
           }
         });
       });
+      function busOf(f){ return f.y + NODE_H + 36 + f.lane * step; }
+      // where another family's upright line passes through this family's level line
+      function crossed(f){
+        var at = [], by = busOf(f);
+        rows[y].forEach(function(o){
+          if(o === f) return;
+          var oy = busOf(o);
+          if(oy > by) at.push(o.x);
+          if(oy < by) o.kids.forEach(function(id){ at.push(positions[id].x + NODE_W / 2); });
+        });
+        return at.filter(function(x){ return x > f.min + 1 && x < f.max - 1; }).sort(function(a, b){ return a - b; });
+      }
+      // swap the heights of the level lines wherever that leaves fewer crossings
+      function total(){ return rows[y].reduce(function(n, f){ return n + crossed(f).length; }, 0); }
+      function swapLanes(a, b){ rows[y].forEach(function(f){ f.lane = f.lane === a ? b : f.lane === b ? a : f.lane; }); }
+      if(ends.length < 7) for(var a = 0; a < ends.length; a++) for(var b = a + 1; b < ends.length; b++){
+        var was = total();
+        swapLanes(a, b);
+        if(total() >= was) swapLanes(a, b);
+      }
       rows[y].forEach(function(f){
-        var busY = f.y + NODE_H + 36 + f.lane * step;
+        var busY = busOf(f);
         function unsure(id){ return !!findPerson(id).maybe; }
         // a "maybe" parent marks the whole family; a "maybe" child marks only its own stretch
         var all = f.parents.some(unsure) || f.kids.every(unsure);
         line(f.x, f.y + (f.couple ? NODE_H / 2 : NODE_H), f.x, busY, null, all);
-        line(f.min, busY, f.max, busY, null, all);
+        if(all) line(f.min, busY, f.max, busY, null, all);
+        else {
+          // a small hop shows that crossing lines do not join
+          var hop = 6, d = "M" + f.min + "," + busY, last = f.min;
+          crossed(f).forEach(function(x){
+            if(x - hop < last || x + hop > f.max) return;
+            d += " H" + (x - hop) + " A" + hop + "," + hop + " 0 0 1 " + (x + hop) + "," + busY;
+            last = x + hop;
+          });
+          treeLayer.appendChild(el("path", { d:d + " H" + f.max, class:"tree-link", fill:"none", style:"fill:none" }));
+        }
         f.kids.forEach(function(id){ var cx = positions[id].x + NODE_W / 2; line(cx, busY, cx, positions[id].y, null, all || unsure(id)); });
       });
     });
@@ -9709,7 +9754,14 @@
         if(kids.length < 3) continue;
         var drawn = kids.filter(function(id){ return visible[id]; });
         var line = drawn.filter(function(id){ return direct[id]; });
-        var one = line[0] || (drawn.indexOf(shownSibling[key]) !== -1 ? shownSibling[key] : drawn[0]);
+        // never fold away the husband or wife of someone who is on screen in their own right
+        var married = drawn.filter(function(id){
+          return findPerson(id).partnerIds.some(function(x){
+            return findPerson(x) && visible[x] && !hidden[x] && kids.indexOf(x) === -1 &&
+              (direct[x] || drawnParents(x).some(function(i){ return visible[i] && !hidden[i]; }));
+          });
+        });
+        var one = line[0] || married[0] || (drawn.indexOf(shownSibling[key]) !== -1 ? shownSibling[key] : drawn[0]);
         shownSibling[key] = one;
         var open = !!openSiblings[key], level = levelOf[one];
         sibToggles[open ? kids[kids.length - 1] : one] = { key:key, open:open, keep:one };
@@ -9722,7 +9774,7 @@
           });
         } else {
           kids.forEach(function(id){
-            if(id === one || line.indexOf(id) !== -1) return;
+            if(id === one || line.indexOf(id) !== -1 || married.indexOf(id) !== -1) return;
             hidden[id] = sibHidden[id] = true;
             hide(id);
           });
@@ -9879,6 +9931,10 @@
       g.style.cursor = "pointer";
       g.addEventListener("click", function(e){
         e.stopPropagation();
+        if(!showAll){
+          kept = {}; keptFor = id;
+          Object.keys(visible).forEach(function(x){ kept[x] = levelOf[x] - levelOf[id]; });
+        }
         focusPersonId = id;
         activeActionsPersonId = id;
         renderTree(true);
@@ -9907,8 +9963,7 @@
         if(kids.length){
           var shown = !p.collapsed && kids.every(function(x){ return visible[x]; });
           button("c" + kids.slice().sort().join(), NODE_H - 20, shown, "children", function(){
-            [p].concat(p.partnerIds.map(findPerson)).forEach(function(o){
-              if(!o) return;
+            branchParents(id).forEach(function(o){
               o.collapsed = shown; openDown[o.id] = !shown;
             });
             savePeople();
@@ -9988,6 +10043,7 @@
   document.getElementById("tree-gen-minus").addEventListener("click", function(){
     genUp = Math.max(0, genUp - 1);
     genDown = Math.max(0, genDown - 1);
+    keptFor = null;
     updateGenLabel();
     renderTree();
   });
