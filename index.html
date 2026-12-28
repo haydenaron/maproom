@@ -2840,6 +2840,10 @@
       <button id="tree-show-all-btn" class="ghost-full-btn full-btn" type="button" style="margin-top:8px;">Show everyone</button>
     </div>
     <div class="tree-panel-section">
+      <button id="tree-merge" class="full-btn" type="button">Remove duplicates</button>
+      <div id="tree-merge-result" class="pv-label"></div>
+    </div>
+    <div class="tree-panel-section">
       <label class="tree-field-label">Import GEDCOM</label>
       <input type="file" id="gedcom-file-input" accept=".ged,.gedcom,text/plain">
       <div id="gedcom-import-status" class="upload-status"></div>
@@ -8826,6 +8830,116 @@
   }
   document.getElementById("rel-box").addEventListener("toggle", fillRelationshipLists);
   document.getElementById("rel-a").onchange = document.getElementById("rel-b").onchange = showConnection;
+  // ---------------- merge duplicate records ----------------
+  function mergeDuplicates(list, me, branchList){
+    function norm(t){ return String(t || "").trim().replace(/\s+/g, " ").toLowerCase(); }
+    function full(p){ return norm((p.firstName || "") + " " + (p.lastName || "")); }
+    var map = {};
+    list.forEach(function(p){ map[p.id] = p; });
+    function relNames(p){
+      var kids = list.filter(function(c){ return c.parentIds.indexOf(p.id) !== -1; }).map(function(c){ return c.id; });
+      function names(ids){ return ids.map(function(i){ return map[i] ? full(map[i]) : ""; }).filter(Boolean); }
+      return { parents:names(p.parentIds), partners:names(p.partnerIds), kids:names(kids) };
+    }
+    function share(a, b){ return a.some(function(x){ return b.indexOf(x) !== -1; }); }
+    function differ(a, b){ return a && b && norm(a) !== norm(b); }
+    var details = ["birthDate","birthPlace","deathDate","deathPlace","burialPlace","causeOfDeath","profession","bio","hebrewName","source"];
+    function bare(p, r){
+      return !r.parents.length && !r.partners.length && !r.kids.length && !details.some(function(k){ return p[k]; }) &&
+        !(p.documentIds || []).length && !(p.photos || []).length;
+    }
+    function same(a, b){
+      if(a.parentIds.indexOf(b.id) !== -1 || b.parentIds.indexOf(a.id) !== -1 || a.partnerIds.indexOf(b.id) !== -1) return false;
+      var da = formatDate(a.birthDate), db = formatDate(b.birthDate);
+      if(differ(da, db) || differ(formatDate(a.deathDate), formatDate(b.deathDate))) return false;
+      var x = relNames(a), y = relNames(b);
+      if(x.parents.length && y.parents.length && !share(x.parents, y.parents)) return false;
+      // a matching name alone is not enough: namesakes are common in families
+      return (!!da && norm(da) === norm(db)) || share(x.parents, y.parents) || share(x.partners, y.partners) || share(x.kids, y.kids) || bare(a, x) || bare(b, y);
+    }
+    function weight(p){ return (p.id === me ? 1000 : 0) + details.filter(function(k){ return p[k]; }).length + (p.documentIds || []).length + (p.photos || []).length + p.parentIds.length + p.partnerIds.length; }
+    function union(a, b, key){
+      var out = [], seen = {};
+      (a || []).concat(b || []).forEach(function(v){
+        var k = typeof v === "string" ? v : key(v);
+        if(!seen[k]){ seen[k] = true; out.push(v); }
+      });
+      return out;
+    }
+    function merge(keep, drop){
+      var extra = [];
+      Object.keys(drop).forEach(function(k){
+        if(k === "id" || Array.isArray(drop[k])) return;
+        if(k === "marriages"){ keep.marriages = Object.assign({}, drop.marriages, keep.marriages); return; }
+        if(!keep[k]) keep[k] = drop[k];
+        else if(details.indexOf(k) !== -1 && differ(keep[k], drop[k]) && formatDate(keep[k]) !== formatDate(drop[k])) extra.push(k + ": " + drop[k]);
+      });
+      keep.parentIds = union(keep.parentIds, drop.parentIds);
+      keep.partnerIds = union(keep.partnerIds, drop.partnerIds);
+      keep.documentIds = union(keep.documentIds, drop.documentIds);
+      keep.photos = union(keep.photos, drop.photos, function(v){ return v.driveId || v.src; });
+      keep.placesLived = union(keep.placesLived, drop.placesLived, function(v){ return norm(v.place) + "|" + norm(v.years) + "|" + norm(v.notes); });
+      keep.sections = union(keep.sections, drop.sections, function(v){ return v.title + "|" + v.text; });
+      if(extra.length) keep.sections.push({ title:"From the duplicate record", text:extra.join("\n") });
+      // point everyone at the record we kept
+      function swap(ids, self){ return union(ids.map(function(i){ return i === drop.id ? keep.id : i; })).filter(function(i){ return i !== self; }); }
+      list.splice(list.indexOf(drop), 1);
+      delete map[drop.id];
+      list.forEach(function(p){
+        p.parentIds = swap(p.parentIds, p.id);
+        p.partnerIds = swap(p.partnerIds, p.id);
+        if(p.marriages && p.marriages[drop.id]){ if(!p.marriages[keep.id]) p.marriages[keep.id] = p.marriages[drop.id]; delete p.marriages[drop.id]; }
+      });
+      branchList.forEach(function(br){ if(br.rootId === drop.id) br.rootId = keep.id; });
+      if(me === drop.id) me = keep.id;
+    }
+    var removed = 0, again = true;
+    while(again){
+      again = false;
+      var groups = {};
+      list.forEach(function(p){ var n = full(p); if(n) (groups[n] || (groups[n] = [])).push(p); });
+      Object.keys(groups).forEach(function(n){
+        var g = groups[n];
+        for(var i = 0; i < g.length; i++) for(var j = i + 1; j < g.length; j++){
+          if(!map[g[i].id] || !map[g[j].id] || !same(g[i], g[j])) continue;
+          var keep = weight(g[j]) > weight(g[i]) ? g[j] : g[i], drop = keep === g[i] ? g[j] : g[i];
+          merge(keep, drop);
+          g[i] = keep;
+          removed++; again = true;
+        }
+      });
+    }
+    var count = {};
+    list.forEach(function(p){ var n = full(p); if(n) (count[n] || (count[n] = [])).push(personLabel(p)); });
+    return { people:list, me:me, branches:branchList, removed:removed,
+      left:Object.keys(count).filter(function(n){ return count[n].length > 1; }).map(function(n){ return count[n][0]; }).sort() };
+  }
+  document.getElementById("tree-merge").onclick = function(){
+    var out = document.getElementById("tree-merge-result");
+    function copy(x){ return JSON.parse(JSON.stringify(x)); }
+    function plan(){ return mergeDuplicates(copy(people), meId, copy(getBranches())); }
+    function leftText(left){ return left.length ? " Same name but not clearly the same person, so left alone: " + left.join("; ") : ""; }
+    var first = plan();
+    if(!first.removed){ out.textContent = "No clear duplicates found." + leftText(first.left); return; }
+    appConfirm("Merge " + first.removed + " duplicate record" + (first.removed === 1 ? "" : "s") + "? Details, relatives, documents and pictures are combined. A backup is saved to Google Drive first.", function(ok){
+      if(!ok) return;
+      function apply(){
+        var r = plan();
+        people = r.people; branches = r.branches; byId = null;
+        if(r.me) setMe(r.me);
+        focusPersonId = null; activeActionsPersonId = null;
+        closePersonViewer(); saveBranches(); renderTree();
+        out.textContent = "Merged " + r.removed + " duplicates." + leftText(r.left);
+      }
+      if(!driveOn()){ out.textContent = "Connect Google Drive first, so a backup can be saved."; return; }
+      out.textContent = "Saving a backup\u2026";
+      var backup = JSON.stringify({ people:people, meId:meId, branches:getBranches() });
+      window.__driveApi.uploadBinary(new Blob([backup], { type:"application/json" }), "family-tree-before-merging-duplicates.json", "application/json", function(err){
+        if(err){ out.textContent = "The backup couldn't be saved, so nothing was changed."; return; }
+        apply();
+      });
+    });
+  };
   function driveOn(){ return !!(window.__driveApi && window.__driveApi.isConnected()); }
   var photoUrls = {};
   function addPhoto(p, ph){
