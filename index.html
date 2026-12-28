@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Map Room</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>%F0%9F%97%BA%EF%B8%8F</text></svg>">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -2179,6 +2180,10 @@
   .pv-couple{margin-bottom:22px;}
   #person-view-body button{text-transform:none;letter-spacing:normal;font-family:inherit;font-size:14px;}
   .pv-couple > div{margin-bottom:3px;}
+  #rel-box summary{cursor:pointer;color:var(--brass);}
+  #rel-box select{width:100%;background:var(--ocean);border:1px solid var(--panel-border);color:var(--ink);padding:7px;font:inherit;font-size:13px;margin-top:8px;}
+  #rel-result{font-size:14px;color:var(--ink);margin-top:8px;line-height:1.6;}
+  #person-view-relation{padding:4px 16px 8px;color:var(--brass);font-size:14px;}
   #pv-tabs{display:flex;border-bottom:1px solid var(--panel-border);}
   #pv-tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--ink-muted);padding:10px 4px;font:inherit;cursor:pointer;}
   #pv-tabs button.on{color:var(--brass);border-bottom-color:var(--brass);}
@@ -2598,6 +2603,47 @@
   .attach-doc-row input[type="checkbox"]{ accent-color:var(--brass); }
   .attach-doc-row-name{ flex:1; }
   #note-modal textarea#note-body-input{ resize:vertical; min-height:220px; }
+  #mobile-menu-btn{display:none;}
+  @media (max-width:760px){
+    body{height:100vh;height:100dvh;}
+    #tab-bar{overflow-x:auto;padding:0 8px;white-space:nowrap;}
+    #tab-bar > *{flex:none;}
+    #tab-bar .tab-bar-spacer{display:none;}
+    #mobile-menu-btn{display:block;position:sticky;left:0;z-index:2;background:var(--panel);color:var(--brass);border:1px solid var(--panel-border);border-radius:4px;font-size:18px;padding:5px 11px;margin-right:6px;}
+    .page{position:relative;}
+    .page > [id$="sidebar"]{display:none !important;}
+    body.menu-open .page > [id$="sidebar"]{display:flex !important;width:100%;min-width:0;border-right:0;}
+    body.menu-open .page > [id$="sidebar"] ~ *{display:none !important;}
+    .page > [id$="-main"]{min-width:0;width:100%;}
+    #person-view-modal-backdrop{left:0;width:auto !important;}
+    /* one column of cards, never wider than the screen, scrolling up and down */
+    html,body{width:100%;overflow:hidden;}
+    #tab-bar,.page{min-width:0;max-width:100vw;}
+    #tab-bar{padding-left:0;}
+    #mobile-menu-btn{flex:none;height:45px;border-width:0 1px 0 0;border-radius:0;}
+    #documents-main,#notes-main{padding:14px;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y;}
+    #documents-list,#notes-list{grid-template-columns:minmax(0,1fr);padding-bottom:40px;}
+    #documents-list > *,#notes-list > *{min-width:0;overflow-wrap:anywhere;}
+    #documents-list img,#notes-list img{max-width:100%;}
+    #person-view-modal-backdrop > *{width:100% !important;max-width:100% !important;}
+    [id$="-modal-backdrop"]:not(#person-view-modal-backdrop) > *{max-width:96vw !important;max-height:90dvh;overflow-y:auto;}
+    input,select,textarea{font-size:16px !important;}
+    #person-view-body button,.tree-panel-section button{min-height:40px;}
+    #tree-zoom-controls{bottom:calc(14px + env(safe-area-inset-bottom));right:12px;}
+  }
+  #tree-svg{touch-action:none;}
+  /* phones: pin the app to the screen so each page scrolls inside itself, even within a preview frame */
+  @media (max-width:900px){
+    html,body{width:1px;min-width:100%;max-width:100%;overflow:hidden;}
+    body{position:fixed;top:0;right:0;bottom:0;left:0;height:auto;}
+    #tab-bar{min-width:0;max-width:100%;}
+    #mobile-menu-btn{box-shadow:-10px 0 0 var(--panel);}
+    .page{min-width:0;min-height:0;max-width:100%;overflow:hidden;}
+    .page > [id$="-main"],.page > [id$="sidebar"]{min-height:0;-webkit-overflow-scrolling:touch;}
+    #notes-main,#documents-main{padding:14px;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;}
+    #notes-list,#documents-list{grid-template-columns:minmax(0,1fr);}
+    #notes-list > *,#documents-list > *{min-width:0;overflow-wrap:anywhere;}
+  }
 </style>
 </head>
 <body>
@@ -2735,6 +2781,16 @@
       <input type="text" id="tree-search" placeholder="Search people…" autocomplete="off">
       <div id="tree-search-results"></div>
     </div>
+    <details class="tree-panel-section" id="rel-box">
+      <summary>Relationships</summary>
+      <select id="rel-a" aria-label="First person"></select>
+      <select id="rel-b" aria-label="Second person"></select>
+      <div id="rel-result"></div>
+    </details>
+    <div class="tree-panel-section">
+      <button id="tree-fill-sex" class="full-btn" type="button">Fill in He / She from names</button>
+      <div id="tree-fill-result" class="pv-label"></div>
+    </div>
     <div class="tree-panel-section" id="branch-section">
       <label class="tree-field-label" for="branch-person">Label Branch</label>
       <select id="branch-person"></select>
@@ -2833,6 +2889,7 @@
         <button id="person-view-close" class="ghost-btn" type="button">Close</button>
       </div>
     </div>
+    <div id="person-view-relation"></div>
     <div id="pv-tabs">
       <button type="button" data-t="view">View</button><button type="button" data-t="lineage">Lineage</button><button type="button" data-t="docs">Documents</button><button type="button" data-t="photos">Gallery</button>
     </div>
@@ -8311,6 +8368,7 @@
       (p.sections = p.sections || []).push({ title:"", text:"" });
       savePeople(); openPersonViewer(p.id);
     });
+    renderDocPicker(p);
     mk("p", { className:"pv-label", textContent:"Changes save when you leave a field." });
     btn("Delete person", function(){
       appConfirm('Delete "' + personLabel(p) + '"? This removes them from the tree and unlinks them from relatives.', function(ok){
@@ -8324,24 +8382,52 @@
       });
     }, null, "text-btn danger-text");
   }
+  function allDocs(){ return window.__fpDocuments ? window.__fpDocuments.get().documents : []; }
+  var docSort = "name";
+  function docRow(d, parent){
+    var box = mk("div", { className:"pv-box" }, parent);
+    mk("div", { textContent:(d.name || "Untitled document") + (d.date ? " (" + formatDate(d.date) + ")" : "") }, box);
+    btn("Open", function(){ window.__fpDocumentsApi.viewDocument(d.id); }, box);
+    return box;
+  }
+  function linkedDocs(p){
+    return allDocs().filter(function(d){ return (p.documentIds || []).indexOf(d.id) !== -1; }).sort(function(a, b){
+      var byName = String(a.name || "").localeCompare(String(b.name || ""));
+      if(docSort === "name") return byName;
+      function when(d){ var x = dateParts(d.date), y = String(d.date || "").match(/\d{4}/); return x ? x.y * 10000 + x.m * 100 + x.d : y ? y[0] * 10000 : 1e9; }
+      return when(a) - when(b) || byName;
+    });
+  }
   function renderPanelDocs(p){
-    var docs = window.__fpDocuments ? window.__fpDocuments.get().documents : [];
+    var docs = linkedDocs(p);
+    if(!docs.length){ mk("p", { textContent:"No documents linked yet. Use the pencil button to add some." }); return; }
+    mk("label", { className:"pv-label", textContent:"Sort by" });
+    var sort = mk("select", { ariaLabel:"Sort documents" });
+    mk("option", { value:"name", textContent:"Alphabetical" }, sort);
+    mk("option", { value:"date", textContent:"Chronological" }, sort);
+    sort.value = docSort;
+    sort.onchange = function(){ docSort = sort.value; openPersonViewer(p.id); };
+    docs.forEach(function(d){ docRow(d); });
+  }
+  function renderDocPicker(p){
+    mk("h3", { textContent:"Documents" });
     var linked = p.documentIds || (p.documentIds = []);
-    docs.filter(function(d){ return linked.indexOf(d.id) !== -1; }).forEach(function(d){
-      var box = mk("div", { className:"pv-box" });
-      mk("div", { textContent:d.name || "Untitled document" }, box);
-      btn("Open", function(){ window.__fpDocumentsApi.viewDocument(d.id); }, box);
-      btn("Unlink", function(){ p.documentIds = linked.filter(function(i){ return i !== d.id; }); savePeople(); openPersonViewer(p.id); }, box);
+    linkedDocs(p).forEach(function(d){
+      btn("Unlink", function(){ p.documentIds = linked.filter(function(i){ return i !== d.id; }); savePeople(); openPersonViewer(p.id); }, docRow(d));
     });
-    var free = docs.filter(function(d){ return linked.indexOf(d.id) === -1; });
-    if(!free.length){
-      mk("p", { textContent: docs.length ? "Every document is already linked." : "No documents yet. Upload one in the Documents tab, then link it here." });
-      return;
-    }
-    mk("label", { className:"pv-label", textContent:"Link a document" });
-    free.forEach(function(d){
-      btn("+ " + (d.name || "Untitled document"), function(){ linked.push(d.id); savePeople(); openPersonViewer(p.id); }, null, "ghost-btn");
-    });
+    var search = mk("input", { type:"search", placeholder:"Search documents to link", ariaLabel:"Search documents" });
+    var results = mk("div");
+    search.oninput = function(){
+      var q = search.value.trim().toLowerCase();
+      results.innerHTML = "";
+      if(!q) return;
+      var found = allDocs().filter(function(d){ return linked.indexOf(d.id) === -1 && ((d.name || "") + " " + (d.date || "")).toLowerCase().indexOf(q) !== -1; });
+      found.slice(0, 8).forEach(function(d){
+        btn("+ " + (d.name || "Untitled document"), function(){ linked.push(d.id); savePeople(); openPersonViewer(p.id); }, results);
+      });
+      if(!found.length) mk("p", { textContent:"No matching documents." }, results);
+      else if(found.length > 8) mk("p", { textContent:"Keep typing to narrow the list." }, results);
+    };
   }
   function renderPanelLineage(p){
     var seen = {}, gen = [p.id], depth = 0, shown = false;
@@ -8352,9 +8438,9 @@
         findPerson(id).parentIds.forEach(function(x){ if(findPerson(x) && !seen[x]){ seen[x] = true; next.push(x); } });
       });
       gen = next; depth++;
-      if(depth > 1 && gen.length){
+      if(gen.length){
         shown = true;
-        mk("h3", { textContent: new Array(depth - 1).join("Great ") + "Grandparents" });
+        mk("h3", { textContent: depth === 1 ? "Parents" : new Array(depth - 1).join("Great ") + "Grandparents" });
         // partners sit together; a wider space separates them from everyone else
         var placed = {};
         gen.forEach(function(first){
@@ -8369,7 +8455,7 @@
         });
       }
     }
-    if(!shown) mk("p", { textContent:"No grandparents recorded yet." });
+    if(!shown) mk("p", { textContent:"No parents recorded yet." });
   }
   document.getElementById("person-view-pencil").onclick = function(){ openPersonViewer(viewingPersonId, "edit"); };
 
@@ -8458,6 +8544,133 @@
       treeSvg.setAttribute("viewBox", (pos.x + 85 - cur.w / 2) + " " + (pos.y + 38 - cur.h / 2) + " " + cur.w + " " + cur.h);
     }
   };
+  var MALE = " aaron abe abraham adam alan albert alexander alfred allan andrew anthony arnold arthur asher avi barry barnett benjamin ben bernard brian bruce carl charles chaim daniel david dennis donald douglas edward eli elias elijah emanuel eric ethan eugene ezra frank fred gary george gerald harold harry harvey henry herbert herman howard hyman ian irving irwin isaac isidore israel jack jacob james jason jeffrey jeremy jerome jerry jesse john jonathan joseph joshua julius justin kenneth kevin larry lawrence leo leon leonard lewis louis lucas mark martin matthew max maurice meyer michael mitchell morris mortimer moses moshe murray nathan nathaniel neil noah norman oscar patrick paul peter philip phillip ralph raymond richard robert roger ronald ross russell ryan samuel saul scott seth sheldon simon solomon stanley stephen steven stuart theodore thomas timothy tyler victor walter warren william yaakov yitzchak zachary ", FEMALE = " abigail ada adele alice alison allison amanda amy andrea ann anna anne annette annie audrey barbara beatrice becky bella bertha beth betty beverly blanche bonnie brenda carol carole caroline catherine cecilia charlotte chaya cheryl christine cindy claire clara claudia cynthia deborah debra denise diana diane dina dora doris dorothy edith edna eileen elaine eleanor elena elizabeth ella ellen elsie emily emma esther ethel eva eve evelyn fannie fanny florence frances freda frieda gail gertrude gladys gloria golda grace hannah harriet hazel heather helen ida irene iris isabella jacqueline jane janet janice jean jennifer jessica jill joan joanne jodi josephine joyce judith judy julia julie june karen kate katherine kathleen kathryn kim laura lauren leah lena lillian lillie linda lisa lois lori lorraine louise lucille lucy lynn madeline mae margaret marilyn marion marjorie marlene martha mary maureen melissa michelle mildred minnie miriam molly muriel nancy natalie nettie nicole nina norma olivia pamela patricia paula pauline pearl peggy phyllis rachel rebecca renee rhoda rhonda rita roberta rochelle rosa rose rosalind roslyn ruth sadie sally samantha sandra sara sarah selma shari sharon sheila shirley sonia sophia sophie stacey stephanie susan suzanne sylvia tamara teresa theresa tillie tina vera victoria violet virginia vivian wendy yetta yvette zelda ";
+  document.getElementById("tree-fill-sex").onclick = function(){
+    var he = 0, she = 0, skipped = [];
+    people.forEach(function(p){
+      if(p.sex) return;
+      var n = " " + String(p.firstName || "").trim().toLowerCase().split(/[\s-]+/)[0] + " ";
+      if(MALE.indexOf(n) !== -1){ p.sex = "M"; he++; }
+      else if(FEMALE.indexOf(n) !== -1){ p.sex = "F"; she++; }
+      else skipped.push(personLabel(p));
+    });
+    savePeople(); renderTree(true);
+    var box = document.getElementById("tree-fill-result");
+    box.textContent = "Set " + he + " to He and " + she + " to She." + (skipped.length ? " Skipped (" + skipped.length + "): " + skipped.sort().join("; ") : " Nothing skipped.");
+  };
+  // ---------------- relationships ----------------
+  function sexWord(id, m, f, n){ var x = findPerson(id).sex; return x === "M" ? m : x === "F" ? f : n; }
+  function ancestorsOf(id){
+    var out = {}, via = {}, queue = [id];
+    out[id] = 0;
+    for(var i = 0; i < queue.length; i++) parentsOf(queue[i]).forEach(function(p){
+      if(p in out) return;
+      out[p] = out[queue[i]] + 1; via[p] = queue[i]; queue.push(p);
+    });
+    return { dist:out, via:via, ids:queue };
+  }
+  function greats(n){ return new Array(n + 1).join("great "); }
+  function upWord(id, n){
+    var base = sexWord(id, "father", "mother", "parent");
+    return n === 1 ? base : greats(n - 2) + "grand" + base;
+  }
+  // what b is to a by blood, or null
+  function bloodWord(a, b){
+    if(a === b) return null;
+    var A = ancestorsOf(a), B = ancestorsOf(b).dist, best = null;
+    A.ids.forEach(function(c){ if(c in B && (!best || A.dist[c] + B[c] < A.dist[best] + B[best])) best = c; });
+    if(!best) return null;
+    var up = A.dist[best], down = B[best];
+    if(!down) return upWord(b, up);
+    if(!up){ var kid = sexWord(b, "son", "daughter", "child"); return down === 1 ? kid : greats(down - 2) + "grand" + kid; }
+    if(up === 1 && down === 1){
+      var mine = parentsOf(a), theirs = parentsOf(b);
+      var half = mine.length === 2 && theirs.length === 2 && mine.filter(function(x){ return theirs.indexOf(x) !== -1; }).length === 1;
+      return (half ? "half " : "") + sexWord(b, "brother", "sister", "sibling");
+    }
+    if(down === 1){
+      var uncle = sexWord(b, "uncle", "aunt", "aunt or uncle");
+      if(up < 4) return greats(up - 2) + uncle;
+      var anc = best;
+      while(A.dist[anc] > up - 2) anc = A.via[anc];
+      return upWord(anc, up - 2) + "\u2019s " + uncle;
+    }
+    if(up === 1) return greats(down - 2) + sexWord(b, "nephew", "niece", "niece or nephew");
+    var degree = Math.min(up, down) - 1, removed = Math.abs(up - down);
+    var nth = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"][degree] || degree + "th";
+    return nth + " cousin" + (removed === 0 ? "" : removed === 1 ? " once removed" : removed === 2 ? " twice removed" : " " + removed + " times removed");
+  }
+  function partnerWord(id){ return sexWord(id, "husband", "wife", "partner"); }
+  // shortest route from a to b, where next() lists one step's neighbours
+  function route(a, b, next){
+    var from = {}, queue = [a];
+    from[a] = null;
+    for(var i = 0; i < queue.length && !(b in from); i++) next(queue[i]).forEach(function(x){
+      if(findPerson(x) && !(x in from)){ from[x] = queue[i]; queue.push(x); }
+    });
+    if(!(b in from)) return null;
+    var path = [b];
+    while(from[path[0]]) path.unshift(from[path[0]]);
+    return path;
+  }
+  // e.g. "great grandmother's uncle" or "first cousin's wife"
+  function relationWords(a, b){
+    var direct = bloodWord(a, b);
+    if(direct) return direct;
+    var path = route(a, b, function(x){
+      var family = {};
+      ancestorsOf(x).ids.forEach(function(anc){
+        var down = [anc];
+        for(var i = 0; i < down.length; i++){
+          family[down[i]] = true;
+          kidsOf(down[i]).forEach(function(k){ if(down.indexOf(k) === -1) down.push(k); });
+        }
+      });
+      return findPerson(x).partnerIds.concat(Object.keys(family));
+    });
+    if(!path) return null;
+    return path.slice(1).map(function(id, i){
+      return findPerson(path[i]).partnerIds.indexOf(id) !== -1 ? partnerWord(id) : bloodWord(path[i], id);
+    }).join("\u2019s ");
+  }
+  function relationToMe(id){
+    if(!findPerson(meId)) return "";
+    if(id === meId) return "This is you";
+    var words = relationWords(meId, id);
+    return words ? "Your " + words : "No recorded connection to you";
+  }
+  function showConnection(){
+    var a = document.getElementById("rel-a").value, b = document.getElementById("rel-b").value;
+    var out = document.getElementById("rel-result");
+    out.innerHTML = "";
+    if(!a || !b) return;
+    if(a === b){ out.textContent = "Choose two different people."; return; }
+    var path = route(a, b, function(x){ return parentsOf(x).concat(kidsOf(x), findPerson(x).partnerIds); });
+    if(!path){ out.textContent = "No recorded connection between them."; return; }
+    function name(id){ return personLabel(findPerson(id)); }
+    mk("p", { textContent: name(b) + " is " + name(a) + "\u2019s " + relationWords(a, b) + "." }, out);
+    mk("div", { textContent: name(a) }, out);
+    path.slice(1).forEach(function(id, i){
+      var prev = path[i];
+      var step = parentsOf(prev).indexOf(id) !== -1 ? upWord(id, 1) :
+        findPerson(prev).partnerIds.indexOf(id) !== -1 ? partnerWord(id) : sexWord(id, "son", "daughter", "child");
+      mk("div", { textContent: "\u2193 " + step + ": " + name(id) }, out);
+    });
+  }
+  function fillRelationshipLists(){
+    ["rel-a", "rel-b"].forEach(function(key){
+      var sel = document.getElementById(key), chosen = sel.value;
+      sel.innerHTML = "";
+      mk("option", { value:"", textContent: key === "rel-a" ? "First person" : "Second person" }, sel);
+      people.slice().sort(function(a, b){ return personLabel(a).localeCompare(personLabel(b)); }).forEach(function(p){
+        mk("option", { value:p.id, textContent:personLabel(p) }, sel);
+      });
+      sel.value = chosen;
+    });
+    showConnection();
+  }
+  document.getElementById("rel-box").addEventListener("toggle", fillRelationshipLists);
+  document.getElementById("rel-a").onchange = document.getElementById("rel-b").onchange = showConnection;
   function driveOn(){ return !!(window.__driveApi && window.__driveApi.isConnected()); }
   var photoUrls = {};
   function addPhoto(p, ph){
@@ -8553,6 +8766,7 @@
     viewingPersonId = personId;
     personViewTitle.textContent = personLabel(p);
     personViewBody.innerHTML = "";
+    document.getElementById("person-view-relation").textContent = relationToMe(personId);
     var avatar = document.getElementById("person-view-avatar");
     var profile = (p.photos || []).filter(function(x){ return x.profile; })[0];
     avatar.hidden = !(profile && viewTab === "view");
@@ -8764,77 +8978,50 @@
   var genUp = 2, genDown = 2;
   var activeActionsPersonId = null;
 
+  var openUp = {}, openDown = {}, openFor = null;
+  function kidsOf(id){ return people.filter(function(c){ return drawnParents(c.id).indexOf(id) !== -1; }).map(function(c){ return c.id; }); }
+  function parentsOf(id){ return findPerson(id).parentIds.filter(findPerson); }
   function computeVisibleSet(focusId){
     var visible = {}, levelOf = {};
-    var focus = findPerson(focusId);
-    if(!focus) return { visible: visible, levelOf: levelOf };
-    visible[focusId] = true; levelOf[focusId] = 0;
-    (focus.partnerIds || []).forEach(function(pid){ if(findPerson(pid)){ visible[pid] = true; levelOf[pid] = 0; } });
-
+    if(!findPerson(focusId)) return { visible: visible, levelOf: levelOf };
+    if(openFor !== focusId){ openFor = focusId; openUp = {}; openDown = {}; }
+    function add(id, level){
+      if(!findPerson(id) || visible[id]) return false;
+      visible[id] = true; levelOf[id] = level; return true;
+    }
+    function addCouple(id, level){
+      add(id, level);
+      findPerson(id).partnerIds.forEach(function(x){ add(x, level); });
+    }
+    addCouple(focusId, 0);
+    // direct ancestors, plus the siblings at each step: your siblings, then aunts and uncles
     var frontier = [focusId];
     for(var u = 1; u <= genUp; u++){
       var next = [];
       frontier.forEach(function(id){
-        var p = findPerson(id);
-        if(!p) return;
-        (p.parentIds || []).forEach(function(pid){
-          if(!findPerson(pid)) return;
-          if(!visible[pid]){ visible[pid] = true; levelOf[pid] = -u; }
-          if(next.indexOf(pid) === -1) next.push(pid);
+        parentsOf(id).forEach(function(par){
+          addCouple(par, -u);
+          kidsOf(par).forEach(function(sib){ addCouple(sib, 1 - u); });
+          next.push(par);
         });
       });
       frontier = next;
     }
-    Object.keys(visible).slice().forEach(function(id){
-      if(levelOf[id] >= 0) return;
-      var p = findPerson(id);
-      (p.partnerIds || []).forEach(function(pid){
-        if(findPerson(pid) && !visible[pid]){ visible[pid] = true; levelOf[pid] = levelOf[id]; }
-      });
-    });
-
+    // children, grandchildren and so on, as far as the generations setting
     frontier = [focusId];
     for(var d = 1; d <= genDown; d++){
-      var next2 = [];
-      frontier.forEach(function(id){
-        childrenOf(id).forEach(function(c){
-          if(!visible[c.id]){ visible[c.id] = true; levelOf[c.id] = d; }
-          if(next2.indexOf(c.id) === -1) next2.push(c.id);
-        });
-      });
-      frontier = next2;
+      var below = [];
+      frontier.forEach(function(id){ kidsOf(id).forEach(function(c){ addCouple(c, d); below.push(c); }); });
+      frontier = below;
     }
-    Object.keys(visible).slice().forEach(function(id){
-      if(!(levelOf[id] > 0)) return;
-      var p = findPerson(id);
-      (p.partnerIds || []).forEach(function(pid){
-        if(findPerson(pid) && !visible[pid]){ visible[pid] = true; levelOf[pid] = levelOf[id]; }
-      });
-    });
-
-    if(genUp >= 1){
-      (focus.parentIds || []).forEach(function(parId){
-        childrenOf(parId).forEach(function(sib){
-          if(!visible[sib.id]){ visible[sib.id] = true; levelOf[sib.id] = 0; }
-        });
-      });
-    }
-    if(genUp >= 2){
-      var grandparentIds = [];
-      (focus.parentIds || []).forEach(function(parId){
-        var par = findPerson(parId);
-        if(par) grandparentIds = grandparentIds.concat(par.parentIds || []);
-      });
-      grandparentIds.forEach(function(gpId){
-        childrenOf(gpId).forEach(function(auntUncle){
-          if((focus.parentIds || []).indexOf(auntUncle.id) !== -1) return;
-          if(!visible[auntUncle.id]){ visible[auntUncle.id] = true; levelOf[auntUncle.id] = -1; }
-          (auntUncle.partnerIds || []).forEach(function(pid){
-            if(findPerson(pid) && !visible[pid]){ visible[pid] = true; levelOf[pid] = -1; }
-          });
-          childrenOf(auntUncle.id).forEach(function(cousin){
-            if(!visible[cousin.id]){ visible[cousin.id] = true; levelOf[cousin.id] = 0; }
-          });
+    // anything opened with a + button
+    var queue = Object.keys(visible);
+    for(var q = 0; q < queue.length; q++){
+      var id = queue[q], level = levelOf[id];
+      [[openDown, kidsOf, 1], [openUp, parentsOf, -1]].forEach(function(way){
+        if(!way[0][id]) return;
+        way[1](id).forEach(function(x){
+          [x].concat(findPerson(x).partnerIds).forEach(function(y){ if(add(y, level + way[2])) queue.push(y); });
         });
       });
     }
@@ -8923,10 +9110,12 @@
     // oldest sibling on the left: siblings keep their places in the row but are dealt out by birth date
     function byAge(r){
       var groups = {};
-      r.forEach(function(u, i){ groupsOf(u).forEach(function(g){ (groups[g.key] || (groups[g.key] = [])).push({ i:i, u:u, born:birthOrder(g.id) }); }); });
+      r.forEach(function(u, i){ groupsOf(u).forEach(function(g){ // when both partners have parents showing, this one goes to the end of their siblings nearest the other family
+        var across = u.length === 2 && groupsOf(u).length === 2 ? (u[0] === g.id ? 1 : -1) : 0;
+        (groups[g.key] || (groups[g.key] = [])).push({ u:u, side:across, born:birthOrder(g.id) }); }); });
       Object.keys(groups).forEach(function(k){
         var places = groups[k].map(function(e){ return r.indexOf(e.u); }).sort(function(a, b){ return a - b; });
-        groups[k].sort(function(a, b){ return a.born - b.born; }).forEach(function(e, n){
+        groups[k].sort(function(a, b){ return a.side - b.side || a.born - b.born; }).forEach(function(e, n){
           var from = r.indexOf(e.u), to = places[n], other = r[to];
           r[to] = e.u; r[from] = other;
         });
@@ -8976,11 +9165,12 @@
         for(var i = 0; i < r.length; i++){
           [i + 1, -1].forEach(function(j){
             var before = crossings(), saved = r.slice();
-            if(j < 0){ if(r[i].length < 2) return; r[i].reverse(); }
+            if(j < 0){ if(r[i].length < 2) return; r[i].reverse(); byAge(r); }
             else { if(j >= r.length) return; var t = r[i]; r[i] = r[j]; r[j] = t; byAge(r); }
             number();
             if(crossings() >= before){
-              if(j < 0) r[i].reverse(); else saved.forEach(function(u, n){ r[n] = u; });
+              saved.forEach(function(u, n){ r[n] = u; });
+              if(j < 0) r[i].reverse();
               number();
             }
           });
@@ -9189,7 +9379,7 @@
     // hide collapsed branches, including spouses who only belong to them
     var hidden = {};
     function hide(id){
-      childrenOf(id).forEach(function(c){ if(!hidden[c.id]){ hidden[c.id] = true; hide(c.id); } });
+      kidsOf(id).forEach(function(c){ if(!hidden[c]){ hidden[c] = true; hide(c); } });
     }
     if(members) Object.keys(visible).forEach(function(id){ if(!members[id]) delete visible[id]; });
     else people.forEach(function(p){ if(p.collapsed) hide(p.id); });
@@ -9233,9 +9423,16 @@
         }
       }
     }
-    Object.keys(hidden).forEach(function(id){
-      findPerson(id).partnerIds.forEach(function(x){ var o = findPerson(x); if(o && !o.parentIds.length) hidden[x] = true; });
-    });
+    // a hidden person's partner goes too, unless that partner's own parents are still on screen
+    var spouses = Object.keys(hidden);
+    for(var h = 0; h < spouses.length; h++){
+      findPerson(spouses[h]).partnerIds.forEach(function(x){
+        var o = findPerson(x);
+        if(!o || hidden[x] || o.collapsed) return;
+        if(o.parentIds.some(function(i){ return visible[i] && !hidden[i]; })) return;
+        hidden[x] = true; hide(x); spouses.push(x);
+      });
+    }
     Object.keys(hidden).forEach(function(id){ delete visible[id]; });
     for(var round = 0; round < 10; round++){
       Object.keys(visible).forEach(function(id){
@@ -9343,10 +9540,16 @@
       if(activeActionsPersonId === id){
         var ag = el("g", { transform: "translate(0," + (NODE_H + 6) + ")", "class": "tree-node-actions" });
         var half = (NODE_W - 6) / 2;
+        var rel = relationToMe(id), shift = rel ? 20 : 0;
+        if(rel){
+          var rt = el("text", { x: NODE_W / 2, y: 12, "text-anchor": "middle", class: "tree-node-years" });
+          rt.textContent = rel;
+          ag.appendChild(rt);
+        }
         [["View", function(){ openPersonViewer(id, "view"); }],
          ["Edit", function(){ openPersonViewer(id, "edit"); }],
          [p.collapsed ? "Expand" : "Collapse", function(){ toggleBranch(id); }]].slice(0, members ? 2 : 3).forEach(function(a, i){
-          var b = el("g", { transform: "translate(" + (i % 2) * (half + 6) + "," + Math.floor(i / 2) * 28 + ")" });
+          var b = el("g", { transform: "translate(" + (i % 2) * (half + 6) + "," + (Math.floor(i / 2) * 28 + shift) + ")" });
           b.appendChild(el("rect", { x: 0, y: 0, width: half, height: 24 }));
           var t = el("text", { x: half / 2, y: 16 }); t.textContent = a[0];
           b.appendChild(t);
@@ -9363,6 +9566,30 @@
       }
       treeLayer.appendChild(g);
     });
+    if(!showAll){
+      var offered = {};
+      Object.keys(visible).forEach(function(id){
+        var pos = positions[id];
+        if(!pos) return;
+        [[openDown, kidsOf(id), NODE_H - 20, "children"], [openUp, parentsOf(id), 2, "parents"]].forEach(function(way){
+          var open = way[0], rel = way[1];
+          var missing = rel.filter(function(x){ return !visible[x] && !sibHidden[x]; });
+          if(!open[id] && (!missing.length || (open === openDown && findPerson(id).collapsed))) return;
+          // one button per couple when they share the same relatives
+          var key = way[3] + rel.slice().sort().join();
+          if(offered[key]) return;
+          offered[key] = true;
+          var b = el("g", { class:"tree-sib", transform:"translate(" + (pos.x + NODE_W - 20) + "," + (pos.y + way[2]) + ")" });
+          b.appendChild(el("rect", { width:18, height:18, rx:3 }));
+          var tip = el("title"); tip.textContent = (open[id] ? "Hide " : "Show ") + way[3]; b.appendChild(tip);
+          var t = el("text", { x:9, y:9, "text-anchor":"middle", "dominant-baseline":"central" });
+          t.textContent = open[id] ? "\u2212" : "+";
+          b.appendChild(t);
+          b.addEventListener("click", function(e){ e.stopPropagation(); open[id] = !open[id]; renderTree(true, id); });
+          treeLayer.appendChild(b);
+        });
+      });
+    }
     Object.keys(sibToggles).forEach(function(id){
       var pos = positions[id];
       if(!pos) return;
@@ -9372,7 +9599,7 @@
       if(unit.length > 1 && at === 0) bx = pos.x - 34;
       else if(at > 0 && at < unit.length - 1){ bx = pos.x + NODE_W - 20; by = pos.y - 20; }
       var t = sibToggles[id];
-      var box = el("g", { class:"tree-sib", transform:"translate(" + bx + "," + by + ")" });
+      var box = el("g", { class:"tree-sib sib-group", transform:"translate(" + bx + "," + by + ")" });
       box.appendChild(el("rect", { width:28, height:28, rx:4 }));
       var tip = el("title"); tip.textContent = t.open ? "Hide all siblings" : "Show all siblings"; box.appendChild(tip);
       var label = el("text", { x:14, y:14, "text-anchor":"middle", "dominant-baseline":"central" });
@@ -9916,6 +10143,54 @@
   });
 })();
 
+</script>
+<script>
+(function(){
+  // phone menu: swaps each page between its side panel and its main view
+  var bar = document.getElementById("tab-bar");
+  var menu = document.createElement("button");
+  menu.id = "mobile-menu-btn"; menu.type = "button"; menu.textContent = "\u2630";
+  menu.setAttribute("aria-label", "Show or hide the side panel");
+  bar.insertBefore(menu, bar.firstChild);
+  function setMenu(open){
+    document.body.classList.toggle("menu-open", open);
+    window.dispatchEvent(new Event("resize"));
+  }
+  menu.onclick = function(){ setMenu(!document.body.classList.contains("menu-open")); };
+  document.querySelectorAll(".tab-btn").forEach(function(b){ b.addEventListener("click", function(){ setMenu(false); }); });
+
+  // one finger moves the family tree, two fingers zoom it
+  var svg = document.getElementById("tree-svg"), last = null, moved = false;
+  function read(e){
+    var t = e.touches, two = t.length > 1;
+    return { n: t.length, x: two ? (t[0].clientX + t[1].clientX) / 2 : t[0].clientX, y: two ? (t[0].clientY + t[1].clientY) / 2 : t[0].clientY,
+      d: two ? Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) : 0 };
+  }
+  svg.addEventListener("touchstart", function(e){ if(e.touches.length === 1) moved = false; last = read(e); }, { passive:true });
+  svg.addEventListener("touchmove", function(e){
+    if(!last) return;
+    var now = read(e), m = svg.getScreenCTM();
+    if(now.n === last.n && m){
+      if(!moved && now.n === 1 && Math.hypot(now.x - last.x, now.y - last.y) < 8) return;
+      moved = true;
+      e.preventDefault();
+      var v = svg.getAttribute("viewBox").split(" ").map(Number);
+      v[0] -= (now.x - last.x) / m.a; v[1] -= (now.y - last.y) / m.d;
+      if(now.n > 1 && now.d && last.d){
+        var k = Math.max(0.8, Math.min(1.25, last.d / now.d));
+        var p = svg.createSVGPoint(); p.x = now.x; p.y = now.y;
+        p = p.matrixTransform(m.inverse());
+        v = [p.x - (p.x - v[0]) * k, p.y - (p.y - v[1]) * k, v[2] * k, v[3] * k];
+      }
+      svg.setAttribute("viewBox", v.join(" "));
+    }
+    last = now;
+  }, { passive:false });
+  svg.addEventListener("touchend", function(e){
+    last = e.touches.length ? read(e) : null;
+    if(moved && e.cancelable) e.preventDefault();
+  }, { passive:false });
+})();
 </script>
 </body>
 </html>
