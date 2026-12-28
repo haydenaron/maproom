@@ -1763,6 +1763,11 @@
     border:none;
     background:#525659;
   }
+  .profile-avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;border:2px solid var(--brass);margin-top:10px;}
+  .profile-relation{color:var(--brass);font-size:14px;margin-bottom:8px;}
+  .person-profile p{font-size:14px;line-height:1.6;}
+  .person-profile .person-view-row a{cursor:pointer;}
+  #pdf-view-people-content button{display:block;background:none;border:0;padding:6px 0;color:var(--brass);text-decoration:underline;font:inherit;cursor:pointer;text-align:left;}
   #pdf-view-notes-panel{
     display:none;
     position:absolute;
@@ -2217,7 +2222,7 @@
   #pv-tabs{display:flex;border-bottom:1px solid var(--panel-border);}
   #pv-tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--ink-muted);padding:10px 4px;font:inherit;cursor:pointer;}
   #pv-tabs button.on{color:var(--brass);border-bottom-color:var(--brass);}
-  #person-view-body h3{font-family:'Playfair Display',serif;color:var(--brass);font-size:15px;margin:18px 0 8px;}
+  .person-profile h3,#person-view-body h3{font-family:'Playfair Display',serif;color:var(--brass);font-size:15px;margin:18px 0 8px;}
   #person-view-body input:not([type=checkbox]):not([type=file]),#person-view-body select,#person-view-body textarea{width:100%;background:var(--ocean);border:1px solid var(--panel-border);border-radius:3px;color:var(--ink);padding:7px 9px;font:inherit;font-size:14px;margin-bottom:6px;}
   .pv-label{display:block;color:var(--ink-muted);font-size:13px;margin:6px 0 3px;}
   .pv-box{border:1px solid var(--panel-border);padding:10px;margin-bottom:10px;}
@@ -3133,6 +3138,10 @@
       <textarea id="document-notes-input" rows="5" placeholder="Anything worth remembering about this document…"></textarea>
     </div>
     <div class="pf-field">
+      <label>Link People</label>
+      <div id="document-people-list" class="tag-picker"></div>
+    </div>
+    <div class="pf-field">
       <label>Source citation</label>
       <textarea id="document-citation-input" rows="3" placeholder="e.g. 1930 U.S. Federal Census, Roll T626-123, Page 4B, Enumeration District 45, Ancestry.com"></textarea>
       <div class="pf-hint">Where this document came from, so you (or anyone else) can find or verify it again later.</div>
@@ -3193,6 +3202,11 @@
     <div id="pdf-view-notes-panel">
       <h3>Notes on this document</h3>
       <div id="pdf-view-notes-content"></div>
+      <div id="pdf-view-people-row">
+        <h3>Linked People</h3>
+        <div id="pdf-view-people-content"></div>
+        <div id="pdf-view-profile" class="person-profile"></div>
+      </div>
       <div id="pdf-view-citation-row">
         <h3>Source citation</h3>
         <div id="pdf-view-citation-content"></div>
@@ -6856,6 +6870,7 @@
     documentLocationTextInput.value = doc ? (doc.location || "") : "";
     documentUploadStatus.textContent = "";
     documentUploadStatus.className = "upload-status";
+    if(window.__fpFamilyTreeApi) window.__fpFamilyTreeApi.renderPeoplePicker(document.getElementById("document-people-list"), doc ? doc.id : null);
 
     if(doc){
       var isImageDoc = (doc.fileMimeType || "").indexOf("image/") === 0;
@@ -7024,6 +7039,7 @@
           doc.locationCountryKeys = chosenLocationKeys;
           delete doc.locationCountryKey;
           doc.tagIds = chosenTagIds;
+          if(window.__fpFamilyTreeApi) window.__fpFamilyTreeApi.linkPeople(doc.id, document.getElementById("document-people-list"));
           if(fileFields) assignFileFields(doc, fileFields);
         }
       } else {
@@ -7040,6 +7056,7 @@
         };
         assignFileFields(newDoc, fileFields);
         documents.push(newDoc);
+        if(window.__fpFamilyTreeApi) window.__fpFamilyTreeApi.linkPeople(newDoc.id, document.getElementById("document-people-list"));
       }
       saveBtn.disabled = false;
       if(saveDocs()){
@@ -7150,6 +7167,23 @@
       pdfViewNotesContent.textContent = "No notes were added for this document.";
       pdfViewNotesContent.classList.add("empty");
     }
+    var peopleBox = document.getElementById("pdf-view-people-content");
+    peopleBox.innerHTML = "";
+    var profileBox = document.getElementById("pdf-view-profile");
+    profileBox.innerHTML = ""; profileBox.dataset.id = "";
+    var linkedPeople = window.__fpFamilyTreeApi ? window.__fpFamilyTreeApi.peopleFor(doc.id) : [];
+    linkedPeople.forEach(function(person){
+      var link = document.createElement("button");
+      link.type = "button";
+      link.textContent = person.name;
+      link.addEventListener("click", function(){
+        var open = profileBox.dataset.id === person.id;
+        profileBox.innerHTML = ""; profileBox.dataset.id = "";
+        if(!open) window.__fpFamilyTreeApi.showView(person.id, profileBox);
+      });
+      peopleBox.appendChild(link);
+    });
+    if(!linkedPeople.length) peopleBox.textContent = "No people linked yet \u2014 open Edit to add some.";
     if(doc.citation && doc.citation.trim()){
       pdfViewCitationContent.textContent = doc.citation;
       pdfViewCitationRow.style.display = "block";
@@ -8288,6 +8322,7 @@
     savePeople(); renderTree(true);
   }
   var viewTab = "view";
+  var viewOpen = function(id){ openPersonViewer(id); };
   function mk(tag, props, parent){
     var n = document.createElement(tag);
     Object.assign(n, props || {});
@@ -8354,9 +8389,9 @@
     });
     addViewRow("Source", p.source);
     function name(id){ var o = findPerson(id); return o ? personLabel(o) : null; }
-    addViewLinkRow("Parents", p.parentIds, openPersonViewer, name);
-    addViewLinkRow("Partners", p.partnerIds, openPersonViewer, name);
-    addViewLinkRow("Children", childrenOf(p.id).map(function(c){ return c.id; }), openPersonViewer, name);
+    addViewLinkRow("Parents", p.parentIds, viewOpen, name);
+    addViewLinkRow("Partners", p.partnerIds, viewOpen, name);
+    addViewLinkRow("Children", childrenOf(p.id).map(function(c){ return c.id; }), viewOpen, name);
     if(!personViewBody.children.length) mk("p", { textContent:"Nothing recorded yet. Use the pencil button to add details." });
   }
   function isDead(p){
@@ -9903,8 +9938,44 @@
     setViewBox({ x: vb.x + (vb.w - newW) / 2, y: vb.y + (vb.h - newH) / 2, w: newW, h: newH });
   });
 
+  function linkedTo(docId){ return people.filter(function(p){ return (p.documentIds || []).indexOf(docId) !== -1; }); }
   window.__fpFamilyTreeApi = {
     getAll: function(){ return people; },
+    peopleFor: function(docId){
+      return linkedTo(docId).map(function(p){ return { id:p.id, name:personLabel(p) }; }).sort(function(a, b){ return a.name.localeCompare(b.name); });
+    },
+    renderPeoplePicker: function(box, docId){
+      var options = people.map(function(p){ return { id:p.id, label:personLabel(p) }; }).sort(function(a, b){ return a.label.localeCompare(b.label); });
+      renderPersonPicker(box, docId ? linkedTo(docId).map(function(p){ return p.id; }) : [], options, null);
+    },
+    linkPeople: function(docId, box){
+      var chosen = readPicker(box), changed = false;
+      people.forEach(function(p){
+        var has = (p.documentIds || []).indexOf(docId) !== -1, want = chosen.indexOf(p.id) !== -1;
+        if(has === want) return;
+        p.documentIds = want ? (p.documentIds || []).concat(docId) : p.documentIds.filter(function(x){ return x !== docId; });
+        changed = true;
+      });
+      if(changed) savePeople();
+    },
+    showView: function(id, box){
+      var p = findPerson(id);
+      if(!p) return;
+      box.innerHTML = ""; box.dataset.id = id;
+      var profile = (p.photos || []).filter(function(x){ return x.profile; })[0];
+      if(profile) showPhoto(mk("img", { alt:"Profile picture", className:"profile-avatar" }, box), profile);
+      mk("h3", { textContent:personLabel(p) }, box);
+      var relation = relationToMe(id);
+      if(relation) mk("div", { textContent:relation, className:"profile-relation" }, box);
+      var keepBody = personViewBody, keepOpen = viewOpen;
+      var body = mk("div", null, box);
+      var api = this;
+      // relatives clicked here open in this same box
+      personViewBody = body;
+      viewOpen = function(other){ api.showView(other, box); };
+      try{ renderPanelView(p); }
+      finally{ personViewBody = keepBody; viewOpen = keepOpen; }
+    },
     focusOn: function(id){
       focusPersonId = id;
       activeActionsPersonId = id;
