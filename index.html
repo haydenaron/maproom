@@ -8824,52 +8824,55 @@
     }
     return steps;
   }
-  // one person for each generation that lies between a and b
-  function generationsBetween(a, b){
-    function between(x){
-      var X = ancestorsOf(x), Y = ancestorsOf(b), best = null;
-      X.ids.forEach(function(c){ if(c in Y.dist && (!best || X.dist[c] + Y.dist[c] < X.dist[best] + Y.dist[best])) best = c; });
-      if(!best) return null;
-      var net = X.dist[best] - Y.dist[best], out = [], i, id;
-      // cousins: list each generation up to the ancestor they share
-      if(X.dist[best] >= 2 && Y.dist[best] >= 2){
-        var up = [best];
-        while(up[0] !== x) up.unshift(X.via[up[0]]);
-        return up.slice(1);
-      }
-      if(net > 1){
-        var line = [best];
-        while(line[0] !== x) line.unshift(X.via[line[0]]);
-        for(i = 1; i < net; i++) out.push(line[i]);
-      } else if(net < -1){
-        var down = [b];
-        for(id = b, i = 1; i < -net; i++){
-          id = ancestorParent(id, best);
-          down.unshift(id);
-        }
-        down.pop();
-        out = down;
-      }
+  // person-by-person chain using parent, sibling and child; a marriage step only where there is no other link
+  function stepChain(a, b){
+    function siblingsOf(id){
+      var out = [];
+      drawnParents(id).forEach(function(p){ kidsOf(p).forEach(function(k){ if(k !== id && out.indexOf(k) === -1) out.push(k); }); });
       return out;
     }
-    // the parent of id on the way up to the shared ancestor
-    function ancestorParent(id, top){
-      var Y = ancestorsOf(b), x = top;
-      while(Y.via[x] !== id) x = Y.via[x];
-      return x;
+    // once a chain has turned sideways or downward it only continues downward (or through a marriage)
+    function moves(state){
+      var id = state.id, out = [];
+      function add(ids, kind){ ids.forEach(function(x){ if(findPerson(x)) out.push({ id:x, kind:kind }); }); }
+      if(!state.turned){ add(drawnParents(id), "parent"); add(siblingsOf(id), "sibling"); }
+      add(kidsOf(id), "child");
+      return out;
     }
-    var from = a, people = between(a);
-    if(!people) findPerson(a).partnerIds.filter(findPerson).some(function(x){ people = between(x); from = x; return !!people; });
-    return (people || []).map(function(id){ return [bloodWord(from, id) || "relative", id]; });
-  }
-  function fullSteps(a, steps){
-    var out = [], prev = a;
-    steps.forEach(function(step){
-      if(findPerson(prev).partnerIds.indexOf(step[1]) === -1) out = out.concat(generationsBetween(prev, step[1]));
-      out.push(step);
-      prev = step[1];
-    });
-    return out;
+    function key(n){ return n.id + (n.turned ? "|t" : ""); }
+    var seen = {}, layer = [{ id:a }];
+    seen[a] = true;
+    // try with no marriages first, then one, and so on
+    while(layer.length){
+      var later = [];
+      for(var i = 0; i < layer.length; i++){
+        var cur = layer[i];
+        if(cur.id === b){
+          var chain = [];
+          for(; cur.from; cur = cur.from) chain.unshift([cur.label, cur.id]);
+          return chain;
+        }
+        moves(cur).forEach(function(m){
+          var next = { id:m.id, turned:m.kind !== "parent", from:cur };
+          if(seen[key(next)]) return;
+          seen[key(next)] = true;
+          next.label = m.kind === "parent" ? sexWord(m.id, "father", "mother", "parent") :
+            m.kind === "child" ? sexWord(m.id, "son", "daughter", "child") : sexWord(m.id, "brother", "sister", "sibling");
+          if(m.kind === "sibling"){
+            var mine = drawnParents(cur.id), theirs = drawnParents(m.id);
+            if(mine.length === 2 && theirs.length === 2 && mine.filter(function(x){ return theirs.indexOf(x) !== -1; }).length === 1) next.label = "half " + next.label;
+          }
+          layer.push(next);
+        });
+        findPerson(cur.id).partnerIds.forEach(function(x){
+          if(!findPerson(x)) return;
+          var next = { id:x, from:cur, label:partnerWord(x) };
+          if(!seen[key(next)]) later.push(next);
+        });
+      }
+      layer = later.filter(function(n){ if(seen[key(n)]) return false; seen[key(n)] = true; return true; });
+    }
+    return null;
   }
   function relationWords(a, b){
     var steps = relationSteps(a, b);
@@ -8893,7 +8896,7 @@
     function name(id){ return personLabel(findPerson(id)); }
     mk("p", { textContent: name(b) + " is " + name(a) + "\u2019s " + relationWords(a, b) + "." }, out);
     mk("div", { textContent: name(a) }, out);
-    fullSteps(a, steps).forEach(function(x){ mk("div", { textContent: "\u2193 " + x[0] + ": " + name(x[1]) }, out); });
+    (stepChain(a, b) || steps).forEach(function(x){ mk("div", { textContent: "\u2193 " + name(x[1]) + " (" + x[0] + ")" }, out); });
   }
   function fillRelationshipLists(){
     ["rel-a", "rel-b"].forEach(function(key){
